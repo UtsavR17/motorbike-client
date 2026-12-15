@@ -9,6 +9,7 @@ import { useCart } from '@/components/cart/CartProvider';
 import { HeaderSearch } from './HeaderSearch';
 import { isActivePath } from './NavLinks';
 import { NAV_LINKS } from './nav';
+import { SignInLink } from './SignInLink';
 
 /** Hamburger menu for small screens: search, navigation and account links. */
 export function MobileMenu({ accountName }: { accountName: string | null }) {
@@ -116,10 +117,10 @@ export function MobileMenu({ accountName }: { accountName: string | null }) {
               ) : (
                 <>
                   <li>
-                    <Link href="/login" onClick={close} className={accountLink}>
+                    <SignInLink onClick={close} className={accountLink}>
                       <UserRound aria-hidden="true" className="h-5 w-5" />
                       Sign in
-                    </Link>
+                    </SignInLink>
                   </li>
                   <li>
                     <Link href="/register" onClick={close} className={accountLink}>

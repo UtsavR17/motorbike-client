@@ -7,6 +7,7 @@ import { AccountMenu } from './AccountMenu';
 import { HeaderSearch } from './HeaderSearch';
 import { MobileMenu } from './MobileMenu';
 import { NavLinks } from './NavLinks';
+import { SignInLink } from './SignInLink';
 
 export function Logo() {
   return (
@@ -55,10 +56,10 @@ export async function SiteHeader() {
             </div>
           ) : (
             <>
-              <Link href="/login" className={linkClass}>
+              <SignInLink className={linkClass}>
                 <UserRound aria-hidden="true" className="h-5 w-5" />
                 Sign in
-              </Link>
+              </SignInLink>
               <Link href="/register" className={linkClass}>
                 Register
               </Link>

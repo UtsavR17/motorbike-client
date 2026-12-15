@@ -12,7 +12,7 @@ import {
   mapOtpError,
   mapUpdatePasswordError,
 } from '@/lib/auth/errors';
-import { safeNext } from '@/lib/auth/redirect';
+import { afterSignInPath, safeNext } from '@/lib/auth/redirect';
 import { requireUser } from '@/lib/auth/session';
 import {
   changePasswordSchema,
@@ -112,12 +112,12 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
     }
     return errorState(values, mapped);
   }
-  redirect(safeNext(raw.next));
+  redirect(afterSignInPath(raw.next));
 }
 
 export async function googleSignInAction(formData: FormData): Promise<void> {
   if (!GOOGLE_AUTH_ENABLED) redirect('/login');
-  const next = safeNext(formData.get('next'));
+  const next = afterSignInPath(formData.get('next'));
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
