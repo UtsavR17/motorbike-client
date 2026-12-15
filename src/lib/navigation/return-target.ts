@@ -3,18 +3,21 @@
 // src/components/navigation/.
 //
 // Rules: go back through history only when the page before this product (skipping option or
-// brand changes on the same product) is an internal /parts listing in the same document, so
-// the exact filters, sort, page and scroll come back. Otherwise reopen the remembered listing
-// URL, and as a last resort the product's brand catalogue (/parts?brand=<id>) at the top.
-// Nothing taken from storage or history is used unless it is an internal path.
+// brand changes on the same product) is an internal browsing page (isReturnTarget: home, /parts
+// listings, search results, the motorcycles list, a motorcycle page, services) in the same
+// document, so the exact filters, sort, page and scroll come back. Otherwise reopen the
+// remembered browsing page URL, and as a last resort the product's brand catalogue
+// (/parts?brand=<id>) at the top. Cart, checkout, sign-in, account, another product page and
+// anything else are never return targets. Nothing taken from storage or history is used unless
+// it is an internal path.
 
 /** sessionStorage key of the navigation record kept by NavigationTracker. */
 export const NAV_RECORD_KEY = 'motohub-nav';
-/** sessionStorage key of the saved scroll positions of listing pages. */
+/** sessionStorage key of the saved scroll positions of browsing pages (return targets). */
 export const LISTING_SCROLL_KEY = 'motohub-listing-scroll';
-/** sessionStorage key of the listing URL whose scroll position should be restored next. */
+/** sessionStorage key of the browsing page URL whose scroll position should be restored next. */
 export const SCROLL_RESTORE_KEY = 'motohub-scroll-restore';
-/** Most listing scroll positions kept (oldest dropped first). */
+/** Most scroll positions kept (oldest dropped first). */
 export const MAX_SAVED_SCROLLS = 20;
 
 const BASE = 'http://internal.invalid';
@@ -43,12 +46,21 @@ function pathnameOf(path: string): string {
   return q === -1 ? path : path.slice(0, q);
 }
 
-/** True for the spare parts catalogue (/parts with any query), not a product page. */
-export function isPartsListing(value: unknown): boolean {
+/** Browsing pages (any query) the customer may be sent back to after Add to cart. */
+const RETURN_PATHS = new Set(['/', '/parts', '/search', '/bikes', '/services']);
+
+/**
+ * True for an internal storefront browsing page: home, the /parts catalogue, search results,
+ * the motorcycles list, a motorcycle page (/bikes/<id>) or services, with any query. False for
+ * everything else: product pages, cart, checkout, sign-in and account pages, API routes,
+ * unknown paths, and anything that is not a plain internal path.
+ */
+export function isReturnTarget(value: unknown): boolean {
   const path = internalPath(value);
   if (!path) return false;
-  const pathname = pathnameOf(path);
-  return pathname === '/parts' || pathname === '/parts/';
+  let pathname = pathnameOf(path);
+  if (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
+  return RETURN_PATHS.has(pathname) || /^\/bikes\/\d{1,10}$/.test(pathname);
 }
 
 /** "/parts/11" for any URL of that product page (any brand or option), otherwise null. */
@@ -72,8 +84,8 @@ export function fallbackCatalogue(brandId: number | null | undefined): string {
  * What NavigationTracker remembers for this tab (sessionStorage).
  * - current: the page shown now.
  * - previous: the page shown just before, when the move happened inside this document.
- * - listing: the catalogue URL the visit to the current product started from (kept while the
- *   customer changes brand or option on the same product).
+ * - listing: the browsing page URL (isReturnTarget) the visit to the current product started
+ *   from, kept while the customer changes brand or option on the same product.
  * - doc: id of the document that recorded previous; history.back() is only trusted for it.
  */
 export interface NavRecord {
@@ -92,7 +104,7 @@ export function parseNavRecord(raw: string | null | undefined): NavRecord | null
     return {
       current,
       previous: internalPath(data.previous),
-      listing: isPartsListing(data.listing) ? internalPath(data.listing) : null,
+      listing: isReturnTarget(data.listing) ? internalPath(data.listing) : null,
       doc: typeof data.doc === 'string' && data.doc.length <= 64 ? data.doc : null,
     };
   } catch {
@@ -133,7 +145,7 @@ export function recordOnClientNavigation(
   if (!stored) return { current, previous: null, listing: null, doc: null };
   if (stored.current === current) return stored;
   const from = stored.current;
-  const listing = isPartsListing(from) ? from : sameProduct(from, current) ? stored.listing : null;
+  const listing = isReturnTarget(from) ? from : sameProduct(from, current) ? stored.listing : null;
   return { current, previous: pop ? null : from, listing, doc: pop ? null : doc };
 }
 
@@ -180,7 +192,7 @@ export function planReturn(input: ReturnInput): ReturnPlan {
       const product = productPathname(current);
       let i = last - 1;
       while (i >= 0 && entries[i].sameDocument && product && productPathname(entries[i].path) === product) i--;
-      if (i >= 0 && entries[i].sameDocument && isPartsListing(entries[i].path)) {
+      if (i >= 0 && entries[i].sameDocument && isReturnTarget(entries[i].path)) {
         return { kind: 'back', steps: last - i, target: internalPath(entries[i].path) as string };
       }
     }
@@ -189,13 +201,13 @@ export function planReturn(input: ReturnInput): ReturnPlan {
     record.doc === input.doc &&
     input.historyLength > 1 &&
     record.previous &&
-    isPartsListing(record.previous)
+    isReturnTarget(record.previous)
   ) {
     // No Navigation API: trust the tracker only for a move it saw in this document.
     return { kind: 'back', steps: 1, target: record.previous };
   }
 
-  if (record?.listing && isPartsListing(record.listing)) {
+  if (record?.listing && isReturnTarget(record.listing)) {
     return { kind: 'push', href: record.listing, restoreScroll: true };
   }
   return fallback;
@@ -212,7 +224,7 @@ export function parseScrollMap(raw: string | null | undefined): ScrollMap {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
     const out: ScrollMap = {};
     for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-      if (isPartsListing(key) && typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      if (isReturnTarget(key) && typeof value === 'number' && Number.isFinite(value) && value >= 0) {
         out[internalPath(key) as string] = Math.round(value);
       }
     }
@@ -222,10 +234,10 @@ export function parseScrollMap(raw: string | null | undefined): ScrollMap {
   }
 }
 
-/** Saves the scroll position of a listing URL (most recent last, at most MAX_SAVED_SCROLLS). */
+/** Saves the scroll position of a browsing page URL (most recent last, at most MAX_SAVED_SCROLLS). */
 export function saveScroll(map: ScrollMap, url: string, y: number): ScrollMap {
   const key = internalPath(url);
-  if (!key || !isPartsListing(key) || !Number.isFinite(y) || y < 0) return map;
+  if (!key || !isReturnTarget(key) || !Number.isFinite(y) || y < 0) return map;
   const entries = Object.entries(map).filter(([k]) => k !== key);
   entries.push([key, Math.round(y)]);
   return Object.fromEntries(entries.slice(-MAX_SAVED_SCROLLS));

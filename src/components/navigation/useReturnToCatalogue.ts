@@ -16,9 +16,10 @@ import {
 const BACK_WATCHDOG_MS = 700;
 
 /**
- * Returns a function that takes the customer back to the catalogue they came from (same
- * filters, sort, search, page and scroll), or to the product's brand catalogue when that is
- * not known or not safe. Call it only after the item was really added.
+ * Returns a function that takes the customer back to the browsing page they came from (home,
+ * the catalogue, search results, motorcycles or services, with the same query and scroll), or
+ * to the product's brand catalogue when that is not known or not safe (see isReturnTarget).
+ * Call it only after the item was really added.
  */
 export function useReturnToCatalogue() {
   const router = useRouter();

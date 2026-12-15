@@ -33,7 +33,7 @@ export function NavigationTracker() {
     return () => window.removeEventListener('popstate', onPop, true);
   }, []);
 
-  // Save the listing's scroll position when the customer leaves it (link click or form submit;
+  // Save a browsing page's scroll position when the customer leaves it (link click or form submit;
   // capture phase, before the navigation starts) or the tab.
   useEffect(() => {
     const save = () => saveListingScroll();

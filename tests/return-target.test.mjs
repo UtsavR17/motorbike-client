@@ -1,5 +1,5 @@
-// Unit tests for the return-after-add decision (Task 52, 3.1): which catalogue the customer
-// goes back to, and when history may be used. Run: npm test
+// Unit tests for the return-after-add decision (Task 52, 3.1; widened in Task 53 B): which
+// browsing page the customer goes back to, and when history may be used. Run: npm test
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -9,7 +9,7 @@ import {
   fallbackCatalogue,
   forgetScroll,
   internalPath,
-  isPartsListing,
+  isReturnTarget,
   parseNavRecord,
   parseScrollMap,
   planReturn,
@@ -56,8 +56,8 @@ describe('internalPath: only plain internal paths', () => {
   }
 });
 
-describe('listing and product detection', () => {
-  test('catalogue with any query shape is a listing', () => {
+describe('return target and product detection', () => {
+  test('catalogue with any query shape is a return target', () => {
     for (const url of [
       '/parts',
       '/parts/',
@@ -66,13 +66,48 @@ describe('listing and product detection', () => {
       '/parts?model=3&year=2020',
       '/parts?q=%F0%9F%8F%8D',
     ]) {
-      assert.equal(isPartsListing(url), true, url);
+      assert.equal(isReturnTarget(url), true, url);
     }
   });
 
-  test('product, motorcycle, cart, search and off-site pages are not listings', () => {
-    for (const url of ['/parts/11', '/parts/11?brand=1', '/bikes', '/bikes/4', '/cart', '/search?q=chain', '/', '/partsx', 'https://evil.example/parts']) {
-      assert.equal(isPartsListing(url), false, url);
+  test('home, search, motorcycles list, a motorcycle page and services are return targets', () => {
+    for (const url of ['/', '/?ref=hero', '/search', '/search?q=chain&page=2', '/bikes', '/bikes?brand=1&sort=price_asc', '/bikes/4', '/bikes/4/', '/services', '/services/']) {
+      assert.equal(isReturnTarget(url), true, url);
+    }
+  });
+
+  test('cart, checkout, auth, account, product, API, unknown and off-site pages are not', () => {
+    for (const url of [
+      '/parts/11',
+      '/parts/11?brand=1',
+      '/cart',
+      '/checkout',
+      '/checkout/success?session_id=cs_test_1',
+      '/checkout/cancelled?order=5',
+      '/reserve/3',
+      '/login',
+      '/login?next=%2Fparts',
+      '/register',
+      '/verify',
+      '/forgot-password',
+      '/reset-password',
+      '/account',
+      '/account/orders/5',
+      '/api/stripe/webhook',
+      '/book',
+      '/become-a-supplier',
+      '/partsx',
+      '/bikes/abc',
+      '/bikes/4/reserve',
+      '/searchx',
+      'https://evil.example/',
+      '//evil.example/',
+      '/\\evil.example',
+      'javascript:alert(1)',
+      '/search\n?q=1',
+      null,
+    ]) {
+      assert.equal(isReturnTarget(url), false, String(url));
     }
   });
 
@@ -138,14 +173,25 @@ describe('planReturn with the Navigation API (exact history)', () => {
     assert.equal(plan({ entries: [entry(null, false), entry(PRODUCT)] }).href, '/parts?brand=1');
   });
 
-  test('previous page is a motorcycle page, another product, the cart or search: fallback', () => {
-    for (const prev of ['/bikes/4', '/bikes?brand=1', '/parts/12?brand=1', '/cart', '/search?q=chain', '/']) {
+  test('previous page is home, search, motorcycles or services: go back one step', () => {
+    for (const prev of ['/', '/search?q=chain', '/bikes', '/bikes?brand=1', '/bikes/4', '/services']) {
+      assert.deepEqual(plan({ entries: entries('/cart', prev) }), { kind: 'back', steps: 1, target: prev }, prev);
+    }
+  });
+
+  test('previous page is another product, the cart, checkout, sign-in or account: fallback', () => {
+    for (const prev of ['/parts/12?brand=1', '/cart', '/checkout', '/login?next=%2Fparts%2F11', '/account/orders', '/book']) {
       assert.deepEqual(plan({ entries: entries('/parts?brand=1', prev) }), {
         kind: 'push',
         href: '/parts?brand=1',
         restoreScroll: false,
       }, prev);
     }
+  });
+
+  test('option changes after arriving from home still go back to home', () => {
+    const result = plan({ entries: [entry('/'), entry('/parts/11?brand=1'), entry('/parts/11?brand=1&variant=27'), entry(PRODUCT)] });
+    assert.deepEqual(result, { kind: 'back', steps: 3, target: '/' });
   });
 
   test('listing loaded in another document (before a reload) is not used for back()', () => {
@@ -184,13 +230,25 @@ describe('planReturn without the Navigation API (tracker + history.length)', () 
     assert.equal(plan({ record: record('/parts?brand=1', { current: '/parts/12?brand=1' }) }).kind, 'push');
   });
 
-  test('previous page is not a listing: remembered listing, else brand fallback', () => {
+  test('tracked home, search or motorcycle page in this document: back one step', () => {
+    for (const prev of ['/', '/search?q=chain', '/bikes/4']) {
+      assert.deepEqual(plan({ record: record(prev) }), { kind: 'back', steps: 1, target: prev }, prev);
+    }
+  });
+
+  test('previous page is not a return target: remembered page, else brand fallback', () => {
     assert.deepEqual(plan({ record: record('/parts/11?brand=1&variant=27', { listing: '/parts?q=chain&page=2' }) }), {
       kind: 'push',
       href: '/parts?q=chain&page=2',
       restoreScroll: true,
     });
-    assert.deepEqual(plan({ record: record('/bikes/4') }), { kind: 'push', href: '/parts?brand=1', restoreScroll: false });
+    assert.deepEqual(plan({ record: record('/parts/11?brand=1&variant=27', { listing: '/' }) }), {
+      kind: 'push',
+      href: '/',
+      restoreScroll: true,
+    });
+    assert.deepEqual(plan({ record: record('/cart') }), { kind: 'push', href: '/parts?brand=1', restoreScroll: false });
+    assert.deepEqual(plan({ record: record('/cart', { listing: '/account' }) }), { kind: 'push', href: '/parts?brand=1', restoreScroll: false });
   });
 
   test('no record at all, or a broken current URL: brand fallback', () => {
@@ -221,6 +279,22 @@ describe('navigation record (NavigationTracker)', () => {
     const atProduct = recordOnClientNavigation(atListing, PRODUCT, DOC, false);
     assert.deepEqual(atProduct, { current: PRODUCT, previous: '/parts?brand=1&page=2', listing: '/parts?brand=1&page=2', doc: DOC });
     assert.equal(recordOnClientNavigation(atProduct, PRODUCT, DOC, false), atProduct);
+  });
+
+  test('client navigation from home or search records it; from the cart or sign-in it does not', () => {
+    for (const from of ['/', '/search?q=chain', '/bikes/4', '/services']) {
+      const r = recordOnClientNavigation(recordOnLoad(null, from, 'navigate'), PRODUCT, DOC, false);
+      assert.equal(r.listing, from, from);
+    }
+    for (const from of ['/cart', '/login', '/account', '/parts/12']) {
+      const r = recordOnClientNavigation(recordOnLoad(null, from, 'navigate'), PRODUCT, DOC, false);
+      assert.equal(r.listing, null, from);
+    }
+  });
+
+  test('reload of the product page keeps a remembered home page', () => {
+    const stored = { current: PRODUCT, previous: '/', listing: '/', doc: DOC };
+    assert.equal(recordOnLoad(stored, PRODUCT, 'reload').listing, '/');
   });
 
   test('changing option keeps the listing; another product forgets it', () => {
@@ -269,6 +343,16 @@ describe('listing scroll memory', () => {
     assert.equal(Object.keys(map).length, MAX_SAVED_SCROLLS);
     assert.equal(map['/parts?page=1'], undefined);
     assert.equal(map[`/parts?page=${MAX_SAVED_SCROLLS + 5}`], MAX_SAVED_SCROLLS + 5);
+  });
+
+  test('home, search and motorcycle pages keep a scroll position too', () => {
+    let map = saveScroll({}, '/', 900);
+    map = saveScroll(map, '/search?q=chain', 300);
+    map = saveScroll(map, '/bikes/4', 40);
+    map = saveScroll(map, '/cart', 10);
+    map = saveScroll(map, '/account', 10);
+    assert.deepEqual(map, { '/': 900, '/search?q=chain': 300, '/bikes/4': 40 });
+    assert.deepEqual(parseScrollMap(JSON.stringify(map)), map);
   });
 
   test('parseScrollMap drops tampered entries', () => {

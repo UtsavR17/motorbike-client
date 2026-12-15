@@ -8,7 +8,7 @@ import {
   SCROLL_RESTORE_KEY,
   forgetScroll,
   internalPath,
-  isPartsListing,
+  isReturnTarget,
   parseNavRecord,
   parseScrollMap,
   saveScroll,
@@ -110,10 +110,10 @@ export function historyEntries(): HistoryEntryInfo[] | undefined {
 
 /* ---------------------------------- Scroll ---------------------------------- */
 
-/** Remembers the scroll position of the listing shown now (called when leaving it). */
+/** Remembers the scroll position of the browsing page shown now (called when leaving it). */
 export function saveListingScroll(): void {
   const path = currentPath();
-  if (!isPartsListing(path)) return;
+  if (!isReturnTarget(path)) return;
   const map = saveScroll(parseScrollMap(read(LISTING_SCROLL_KEY)), path, window.scrollY);
   write(LISTING_SCROLL_KEY, JSON.stringify(map));
 }
@@ -130,7 +130,7 @@ const RESTORE_TIMEOUT_MS = 3000;
 const RESTORE_POLL_MS = 50;
 
 /**
- * When a return to this listing was requested, scrolls back to the saved position (once the
+ * When a return to this browsing page was requested, scrolls back to the saved position (once the
  * page is tall enough), then forgets both. Stops if the customer scrolls first.
  */
 export function restoreScrollIfRequested(url: string): void {
