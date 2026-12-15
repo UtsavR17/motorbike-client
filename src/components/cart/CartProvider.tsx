@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
@@ -15,11 +16,12 @@ import {
   cartCount,
   cartKey,
   clearCartOncePerOrder,
-  clearOwnerCart,
+  markSignedOut,
   parseStoredCart,
   removeLine,
   restoreLine,
   setLineQty,
+  shownOwnerChange,
   syncCartOwner,
   writeCart,
   type CartLine,
@@ -28,7 +30,10 @@ import {
 import { createClient } from '@/lib/supabase/client';
 
 /* ------------------------- localStorage-backed store ------------------------ */
-// One cart per owner on this device (DEC-10): the signed-in user's id, or the guest.
+// One cart per owner on this device (DEC-10): the signed-in user's id, or the guest. Carts are
+// stored on the device per account and do not roam between devices (no database cart).
+// Signing out keeps the account's cart stored and shows the guest cart; signing in again on
+// this device shows that account's cart with any guest items merged in (Task 53 C).
 
 const listeners = new Set<() => void>();
 
@@ -113,17 +118,30 @@ interface CartApi {
   clear(): void;
   /** Clears this owner's cart once per paid order (owner-scoped tracking). */
   clearForOrder(orderId: number): void;
-  /** Called just before signing out: removes this account's cart from the device. */
-  clearOnSignOut(): void;
+  /**
+   * Called just before signing out: shows the guest cart in this tab and the other open tabs.
+   * The account's cart stays stored on this device for its next sign-in here.
+   */
+  onSignOut(): void;
 }
 
 const CartContext = createContext<CartApi | null>(null);
 
 /**
- * ownerId comes from the server layout (the signed-in user's id, or null for guests), so the
+ * accountId comes from the server layout (the signed-in user's id, or null for guests), so the
  * browser makes no extra request to know whose cart to show.
  */
-export function CartProvider({ ownerId, children }: { ownerId: string | null; children: ReactNode }) {
+export function CartProvider({ ownerId: accountId, children }: { ownerId: string | null; children: ReactNode }) {
+  // The cart shown is the account's, or the guest's once a sign-out is seen in this tab or
+  // another one, before the server layout catches up. A new account id starts over.
+  const [seenAccount, setSeenAccount] = useState(accountId);
+  const [signedOut, setSignedOut] = useState(false);
+  if (seenAccount !== accountId) {
+    setSeenAccount(accountId);
+    setSignedOut(false);
+  }
+  const ownerId = signedOut ? null : accountId;
+
   const getSnapshot = useCallback(() => readRaw(ownerId), [ownerId]);
   const raw = useSyncExternalStore(subscribe, getSnapshot, () => null);
   const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
@@ -139,16 +157,25 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
   }, [ownerId]);
   useEffect(() => {
     const key = cartKey(ownerId);
-    // Another tab cleared this owner's cart (payment, sign-out) or all storage.
+    // Another tab cleared this owner's cart (payment) or all storage.
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || (event.key === key && event.newValue === null)) epochRef.current += 1;
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, [ownerId]);
+  useEffect(() => {
+    // Another tab signed out (guest cart shown) or this account signed in there again.
+    const onStorage = (event: StorageEvent) => {
+      const change = shownOwnerChange(accountId, event);
+      if (change) setSignedOut(change === 'guest');
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [accountId]);
 
-  // On load and whenever the owner changes: drop the legacy cart and a previous account's
-  // cart, and merge the guest cart into a signed-in user's cart.
+  // On load and whenever the shown owner changes: drop the legacy cart, and merge the guest
+  // cart into a signed-in user's cart.
   useEffect(() => {
     try {
       const store = storage();
@@ -159,17 +186,15 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
   }, [ownerId]);
 
   // Second path for sign-out: the browser client reports SIGNED_OUT (for example after the
-  // session ends in another tab). The server path is clearOnSignOut + the owner change above.
+  // session ends in another tab). The first path is onSignOut + the owner change above.
   useEffect(() => {
-    if (!ownerId) return;
+    if (!accountId) return;
     let unsubscribe: (() => void) | undefined;
     try {
       const { data } = createClient().auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
           epochRef.current += 1;
-          const store = storage();
-          if (store) clearOwnerCart(store, ownerId);
-          notify();
+          setSignedOut(true);
         }
       });
       unsubscribe = () => data.subscription.unsubscribe();
@@ -177,7 +202,7 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
       // Supabase env missing in the browser: the owner-change path still applies.
     }
     return () => unsubscribe?.();
-  }, [ownerId]);
+  }, [accountId]);
 
   const add = useCallback<CartApi['add']>(
     (stockId, qty, price, maxQty) => {
@@ -234,20 +259,20 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
     [ownerId],
   );
 
-  const clearOnSignOut = useCallback(() => {
+  const onSignOut = useCallback(() => {
     epochRef.current += 1;
     try {
       const store = storage();
-      if (store) clearOwnerCart(store, ownerId);
+      if (store) markSignedOut(store);
     } catch {
-      // Ignore: the owner change after sign-out clears it as well.
+      // Ignore: the owner change after sign-out shows the guest cart as well.
     }
-    notify();
-  }, [ownerId]);
+    setSignedOut(true);
+  }, []);
 
   const value = useMemo<CartApi>(
-    () => ({ lines, count: cartCount(lines), ready, add, setQty, remove, restore, clear, clearForOrder, clearOnSignOut }),
-    [lines, ready, add, setQty, remove, restore, clear, clearForOrder, clearOnSignOut],
+    () => ({ lines, count: cartCount(lines), ready, add, setQty, remove, restore, clear, clearForOrder, onSignOut }),
+    [lines, ready, add, setQty, remove, restore, clear, clearForOrder, onSignOut],
   );
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

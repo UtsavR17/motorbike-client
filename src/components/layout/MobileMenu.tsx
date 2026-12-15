@@ -13,7 +13,7 @@ import { NAV_LINKS } from './nav';
 /** Hamburger menu for small screens: search, navigation and account links. */
 export function MobileMenu({ accountName }: { accountName: string | null }) {
   // Sign-out removes this account's cart from the device (DEC-10).
-  const { clearOnSignOut } = useCart();
+  const { onSignOut } = useCart();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -105,7 +105,7 @@ export function MobileMenu({ accountName }: { accountName: string | null }) {
                     </Link>
                   </li>
                   <li>
-                    <form action={signOutAction} onSubmit={clearOnSignOut}>
+                    <form action={signOutAction} onSubmit={onSignOut}>
                       <button type="submit" className={`${accountLink} w-full`}>
                         <LogOut aria-hidden="true" className="h-5 w-5" />
                         Sign out
