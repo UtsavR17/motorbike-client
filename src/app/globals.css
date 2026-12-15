@@ -83,3 +83,27 @@
 @utility link {
   @apply font-medium text-accent-strong underline-offset-4 hover:underline;
 }
+
+/* Toast notifications: short rise and fade; fade only when reduced motion is preferred. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes toast-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.toast-enter {
+  animation: toast-in 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter {
+    animation: toast-fade-in 150ms linear;
+  }
+}

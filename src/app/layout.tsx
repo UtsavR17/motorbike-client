@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { CartProvider } from '@/components/cart/CartProvider';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
+import { ToastProvider } from '@/components/ui/Toast';
 import { SHOP_NAME, SHOP_TAGLINE } from '@/config/shop';
 import { getCurrentUser } from '@/lib/auth/session';
 import './globals.css';
@@ -30,11 +31,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Skip to content
         </a>
         <CartProvider ownerId={user?.id ?? null}>
-          <SiteHeader />
-          <main id="main" className="flex-1">
-            {children}
-          </main>
-          <SiteFooter />
+          <ToastProvider>
+            <SiteHeader />
+            <main id="main" className="flex-1">
+              {children}
+            </main>
+            <SiteFooter />
+          </ToastProvider>
         </CartProvider>
       </body>
     </html>
