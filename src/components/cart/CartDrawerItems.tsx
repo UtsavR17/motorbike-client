@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Trash2, TriangleAlert } from 'lucide-react';
+import { ShoppingCart, Trash2, TriangleAlert } from 'lucide-react';
 import type { RefObject } from 'react';
 import { ProductImage } from '@/components/ui/ProductImage';
 import { useToast } from '@/components/ui/Toast';
@@ -56,8 +56,15 @@ export function CartDrawerItems({ onClose, headingRef }: CartDrawerItemsProps) {
 
   if (rows.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-ink-muted">
-        Your cart is empty.
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+        <span className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-accent-soft text-accent-strong">
+          <ShoppingCart aria-hidden="true" className="h-8 w-8" />
+        </span>
+        <h3 className="text-lg font-semibold">Your cart is empty.</h3>
+        <p className="mt-2 max-w-xs text-sm text-ink-muted">Explore our motorcycle spare parts and find what you need.</p>
+        <Link href="/parts" onClick={onClose} className="btn-primary mt-6 h-11 px-6">
+          Browse Parts
+        </Link>
       </div>
     );
   }
