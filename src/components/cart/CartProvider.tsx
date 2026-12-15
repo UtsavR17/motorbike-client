@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  addLine,
+  addToCart,
   cartCount,
   cartKey,
   clearCartOncePerOrder,
@@ -146,11 +146,8 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
 
   const add = useCallback<CartApi['add']>(
     (stockId, qty, price, maxQty) => {
-      const current = parseStoredCart(readRaw(ownerId));
-      const existing = current.find((l) => l.stockId === stockId)?.qty ?? 0;
-      if (existing >= maxQty) return 'at_max';
-      const next = addLine(current, { stockId, qty: Math.min(qty, maxQty - existing), addedPrice: price });
-      if (!next) return 'full';
+      const { result, lines: next } = addToCart(parseStoredCart(readRaw(ownerId)), stockId, qty, price, maxQty);
+      if (result !== 'added') return result;
       return writeLines(ownerId, next) ? 'added' : 'error';
     },
     [ownerId],

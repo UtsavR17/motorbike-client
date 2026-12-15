@@ -79,6 +79,25 @@ export function addLine(lines: CartLine[], line: CartLine): CartLine[] | null {
   return normaliseCart([...lines, { ...line, qty: clampQty(line.qty) }]);
 }
 
+export type AddResult = 'added' | 'at_max' | 'full';
+
+/**
+ * Adds qty of a stock item, capped so the line never exceeds maxQty (stock and per-item limit).
+ * "at_max" when the line is already at the cap, "full" when a new line does not fit the cart.
+ */
+export function addToCart(
+  lines: CartLine[],
+  stockId: number,
+  qty: number,
+  price: number,
+  maxQty: number,
+): { result: AddResult; lines: CartLine[] } {
+  const existing = lines.find((l) => l.stockId === stockId)?.qty ?? 0;
+  if (existing >= maxQty) return { result: 'at_max', lines };
+  const next = addLine(lines, { stockId, qty: Math.min(qty, maxQty - existing), addedPrice: price });
+  return next ? { result: 'added', lines: next } : { result: 'full', lines };
+}
+
 export function setLineQty(lines: CartLine[], stockId: number, qty: number, max?: number): CartLine[] {
   return lines.map((l) => (l.stockId === stockId ? { ...l, qty: clampQty(qty, max) } : l));
 }
