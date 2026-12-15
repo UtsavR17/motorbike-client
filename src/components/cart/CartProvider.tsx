@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
@@ -17,6 +18,7 @@ import {
   clearOwnerCart,
   parseStoredCart,
   removeLine,
+  restoreLine,
   setLineQty,
   syncCartOwner,
   writeCart,
@@ -82,6 +84,14 @@ const noopSubscribe = () => () => {};
 
 /* -------------------------------- Context -------------------------------- */
 
+/** What remove() took out, for Undo. Only valid for the same owner and cart generation. */
+export interface RemovedLine {
+  line: CartLine;
+  index: number;
+  ownerId: string | null;
+  epoch: number;
+}
+
 interface CartApi {
   lines: CartLine[];
   count: number;
@@ -93,7 +103,13 @@ interface CartApi {
    */
   add(stockId: number, qty: number, price: number, maxQty: number): 'added' | 'at_max' | 'full' | 'error';
   setQty(stockId: number, qty: number, maxQty?: number): void;
-  remove(stockId: number): void;
+  /** Removes a line; returns what was removed (for Undo), or null when it was not in the cart. */
+  remove(stockId: number): RemovedLine | null;
+  /**
+   * Undo of remove(): puts the line back, quantity capped at maxQty. Refused (false) after a
+   * sign-out, an owner change, a cleared cart or a paid order since the removal.
+   */
+  restore(removed: RemovedLine, maxQty: number): boolean;
   clear(): void;
   /** Clears this owner's cart once per paid order (owner-scoped tracking). */
   clearForOrder(orderId: number): void;
@@ -112,6 +128,24 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
   const raw = useSyncExternalStore(subscribe, getSnapshot, () => null);
   const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const lines = useMemo(() => parseStoredCart(raw), [raw]);
+
+  // Undo is only allowed for the owner and cart generation it was removed from: the epoch
+  // changes whenever the cart is cleared or its owner changes (sign-in, sign-out, payment).
+  const ownerRef = useRef(ownerId);
+  const epochRef = useRef(0);
+  useEffect(() => {
+    ownerRef.current = ownerId;
+    epochRef.current += 1;
+  }, [ownerId]);
+  useEffect(() => {
+    const key = cartKey(ownerId);
+    // Another tab cleared this owner's cart (payment, sign-out) or all storage.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || (event.key === key && event.newValue === null)) epochRef.current += 1;
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [ownerId]);
 
   // On load and whenever the owner changes: drop the legacy cart and a previous account's
   // cart, and merge the guest cart into a signed-in user's cart.
@@ -132,6 +166,7 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
     try {
       const { data } = createClient().auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
+          epochRef.current += 1;
           const store = storage();
           if (store) clearOwnerCart(store, ownerId);
           notify();
@@ -159,18 +194,40 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
   );
 
   const remove = useCallback(
-    (stockId: number) => writeLines(ownerId, removeLine(parseStoredCart(readRaw(ownerId)), stockId)),
+    (stockId: number): RemovedLine | null => {
+      const current = parseStoredCart(readRaw(ownerId));
+      const index = current.findIndex((l) => l.stockId === stockId);
+      writeLines(ownerId, removeLine(current, stockId));
+      return index === -1 ? null : { line: current[index], index, ownerId, epoch: epochRef.current };
+    },
     [ownerId],
   );
 
-  const clear = useCallback(() => writeLines(ownerId, []), [ownerId]);
+  const restore = useCallback(
+    (removed: RemovedLine, maxQty: number) => {
+      if (removed.ownerId !== ownerRef.current || removed.ownerId !== ownerId) return false;
+      if (removed.epoch !== epochRef.current) return false;
+      const next = restoreLine(parseStoredCart(readRaw(ownerId)), removed.line, removed.index, maxQty);
+      return next ? writeLines(ownerId, next) : false;
+    },
+    [ownerId],
+  );
+
+  const clear = useCallback(() => {
+    epochRef.current += 1;
+    writeLines(ownerId, []);
+  }, [ownerId]);
 
   const clearForOrder = useCallback(
     (orderId: number) => {
       try {
         const store = storage();
-        if (store && clearCartOncePerOrder(store, ownerId, orderId)) notify();
+        if (store && clearCartOncePerOrder(store, ownerId, orderId)) {
+          epochRef.current += 1;
+          notify();
+        }
       } catch {
+        epochRef.current += 1;
         writeLines(ownerId, []);
       }
     },
@@ -178,6 +235,7 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
   );
 
   const clearOnSignOut = useCallback(() => {
+    epochRef.current += 1;
     try {
       const store = storage();
       if (store) clearOwnerCart(store, ownerId);
@@ -188,8 +246,8 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
   }, [ownerId]);
 
   const value = useMemo<CartApi>(
-    () => ({ lines, count: cartCount(lines), ready, add, setQty, remove, clear, clearForOrder, clearOnSignOut }),
-    [lines, ready, add, setQty, remove, clear, clearForOrder, clearOnSignOut],
+    () => ({ lines, count: cartCount(lines), ready, add, setQty, remove, restore, clear, clearForOrder, clearOnSignOut }),
+    [lines, ready, add, setQty, remove, restore, clear, clearForOrder, clearOnSignOut],
   );
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

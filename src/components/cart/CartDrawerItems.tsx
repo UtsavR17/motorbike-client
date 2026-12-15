@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { Trash2, TriangleAlert } from 'lucide-react';
 import type { RefObject } from 'react';
 import { ProductImage } from '@/components/ui/ProductImage';
-import { priceChanged } from '@/lib/cart/rows';
+import { useToast } from '@/components/ui/Toast';
+import { capHint, lineQtyCap, priceChanged, type CartRow } from '@/lib/cart/rows';
 import { itemCountLabel } from '@/lib/cart/drawer';
 import { formatMoney } from '@/lib/format';
 import { useCart } from './CartProvider';
+import type { CartItemInfo } from '@/lib/actions/cart';
 import { useCartItems } from './CartView';
 import { QuantityStepper } from './QuantityStepper';
 
@@ -39,8 +41,9 @@ function SkeletonRows() {
  * stock from the database), in a compact layout, with the summary and the two buttons.
  */
 export function CartDrawerItems({ onClose, headingRef }: CartDrawerItemsProps) {
-  const { setQty, remove, count } = useCart();
+  const { setQty, remove, restore, count } = useCart();
   const { ready, loading, failed, rows, subtotal, blocked } = useCartItems();
+  const toast = useToast();
 
   if (!ready || (loading && rows.length > 0)) {
     return (
@@ -59,9 +62,25 @@ export function CartDrawerItems({ onClose, headingRef }: CartDrawerItemsProps) {
     );
   }
 
-  function onRemove(stockId: number) {
-    remove(stockId);
+  // Removes at once (no confirmation); a neutral toast offers Undo for about 5 seconds.
+  function onRemove({ line, info }: CartRow<CartItemInfo>) {
+    const removed = remove(line.stockId);
     headingRef.current?.focus({ preventScroll: true });
+    if (!removed) return;
+    // Undo brings back the old quantity, capped at the stock known now.
+    const maxQty = info && info.maxQty > 0 ? info.maxQty : line.qty;
+    toast.show({
+      tone: 'neutral',
+      message: `Item removed: ${info ? info.name : 'unavailable item'}.`,
+      action: {
+        label: 'Undo',
+        onAction: () => {
+          if (restore(removed, maxQty) && headingRef.current?.isConnected) {
+            headingRef.current.focus({ preventScroll: true });
+          }
+        },
+      },
+    });
   }
 
   return (
@@ -73,8 +92,11 @@ export function CartDrawerItems({ onClose, headingRef }: CartDrawerItemsProps) {
           </p>
         )}
         <ul className="divide-y divide-line px-4">
-          {rows.map(({ line, info, problem }) => {
+          {rows.map((row) => {
+            const { line, info, problem } = row;
             const name = info ? info.name : 'Item no longer available';
+            const cap = lineQtyCap(info);
+            const atCap = cap !== null && !problem && line.qty >= cap.max;
             const href = info ? `/parts/${info.partId}?brand=${info.brandId}&variant=${info.stockId}` : null;
             const changed = info && priceChanged(line, info);
             return (
@@ -117,11 +139,13 @@ export function CartDrawerItems({ onClose, headingRef }: CartDrawerItemsProps) {
                   )}
 
                   <div className="mt-1 flex items-center justify-between gap-2">
-                    {info && info.maxQty > 0 ? (
+                    {cap ? (
+                      // Same rule as /cart: + stops at the cap; a quantity above the stock can
+                      // only go down, and the first - brings it straight to the cap.
                       <QuantityStepper
                         value={line.qty}
-                        max={Math.max(info.maxQty, line.qty)}
-                        onChange={(q) => setQty(line.stockId, Math.min(q, info.maxQty))}
+                        max={Math.max(cap.max, line.qty)}
+                        onChange={(q) => setQty(line.stockId, Math.min(q, cap.max))}
                         label={`quantity of ${name}`}
                       />
                     ) : (
@@ -129,13 +153,14 @@ export function CartDrawerItems({ onClose, headingRef }: CartDrawerItemsProps) {
                     )}
                     <button
                       type="button"
-                      onClick={() => onRemove(line.stockId)}
+                      onClick={() => onRemove(row)}
                       aria-label={`Remove ${name}`}
                       className="flex h-10 w-10 items-center justify-center rounded-control border border-line bg-card text-bad hover:border-bad"
                     >
                       <Trash2 aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </div>
+                  {atCap && cap && <p className="text-xs text-ink-muted">{capHint(cap)}</p>}
                 </div>
               </li>
             );

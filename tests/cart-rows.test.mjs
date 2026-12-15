@@ -16,7 +16,7 @@ import {
   mergeLookup,
   priceChanged,
 } from '../src/lib/cart/rows.ts';
-import { addToCart, cartCount, removeLine, setLineQty } from '../src/lib/cart/storage.ts';
+import { addToCart, cartCount, removeLine, restoreLine, setLineQty } from '../src/lib/cart/storage.ts';
 
 const line = (stockId, qty, addedPrice = 100) => ({ stockId, qty, addedPrice });
 const item = (stockId, price, maxQty) => ({ stockId, price, maxQty });
@@ -157,5 +157,45 @@ describe('lookup cache (no loading flash after remove or undo)', () => {
     assert.equal(cache.failed, true);
     cache = mergeLookup(cache, [1], [item(1, 100, 5)]);
     assert.equal(cache.failed, false);
+  });
+});
+
+describe('remove and Undo (drawer)', () => {
+  test('undo puts the line back at its old place with its old quantity; badge and subtotal follow', () => {
+    const items = byId(item(1, 2400, 5), item(2, 650, 10), item(3, 100, 10));
+    const lines = [line(1, 2), line(2, 1), line(3, 1)];
+    const after = removeLine(lines, 2);
+    assert.equal(cartCount(after), 3);
+    assert.equal(buildCartRows(after, items, false).subtotal, 4900);
+    const undone = restoreLine(after, line(2, 1), 1, 10);
+    assert.deepEqual(undone, lines);
+    assert.equal(cartCount(undone), 4);
+    assert.equal(buildCartRows(undone, items, false).subtotal, 5550);
+  });
+
+  test('restored quantity is capped at the current stock', () => {
+    const undone = restoreLine([], line(26, 5, 2400), 0, 3);
+    assert.deepEqual(undone, [line(26, 3, 2400)]);
+  });
+
+  test('out of stock now: the old quantity comes back (and the line shows as unavailable)', () => {
+    assert.deepEqual(restoreLine([], line(26, 2), 0, 0), [line(26, 2)]);
+  });
+
+  test('re-added meanwhile: quantities add up within the cap', () => {
+    assert.deepEqual(restoreLine([line(26, 1)], line(26, 3), 0, 5), [line(26, 4)]);
+    assert.deepEqual(restoreLine([line(26, 4)], line(26, 3), 0, 5), [line(26, 5)]);
+  });
+
+  test('an old index past the end appends; a full cart refuses', () => {
+    assert.deepEqual(restoreLine([line(1, 1)], line(2, 1), 9, 5), [line(1, 1), line(2, 1)]);
+    const full = Array.from({ length: MAX_CART_LINES }, (_, i) => line(i + 1, 1));
+    assert.equal(restoreLine(full, line(999, 1), 0, 5), null);
+  });
+
+  test('remove again after undo, then clear: badge back to 0', () => {
+    let lines = restoreLine(removeLine([line(1, 2)], 1), line(1, 2), 0, 5);
+    lines = removeLine(lines, 1);
+    assert.equal(cartCount(lines), 0);
   });
 });

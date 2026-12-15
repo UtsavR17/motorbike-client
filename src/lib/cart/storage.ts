@@ -106,6 +106,23 @@ export function removeLine(lines: CartLine[], stockId: number): CartLine[] {
   return lines.filter((l) => l.stockId !== stockId);
 }
 
+/**
+ * Undo of a removal: puts the line back at its old position with its old quantity, capped at
+ * maxQty (current stock and per-item limit; a maxQty of 0 keeps the old quantity so the line
+ * shows as unavailable again). If the item was added again meanwhile the quantities add up.
+ * Returns null when a new line no longer fits the cart.
+ */
+export function restoreLine(lines: CartLine[], removed: CartLine, index: number, maxQty: number): CartLine[] | null {
+  if (!isStockId(removed.stockId)) return lines;
+  const cap = maxQty > 0 ? Math.min(maxQty, MAX_LINE_QTY) : MAX_LINE_QTY;
+  if (lines.some((l) => l.stockId === removed.stockId)) {
+    return lines.map((l) => (l.stockId === removed.stockId ? { ...l, qty: clampQty(l.qty + removed.qty, cap) } : l));
+  }
+  if (lines.length >= MAX_CART_LINES) return null;
+  const at = Math.min(Math.max(0, Math.trunc(index) || 0), lines.length);
+  return [...lines.slice(0, at), { ...removed, qty: clampQty(removed.qty, cap) }, ...lines.slice(at)];
+}
+
 export function cartCount(lines: CartLine[]): number {
   return lines.reduce((n, l) => n + l.qty, 0);
 }
