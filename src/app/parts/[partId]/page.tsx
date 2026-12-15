@@ -223,6 +223,7 @@ export default async function PartDetailPage({ params, searchParams }: PartPageP
             name={selected.part_name}
             price={selected.price}
             maxQty={isAvailable(selected) ? Math.min(selected.qty_available, MAX_LINE_QTY) : 0}
+            brandId={brand.brand_id}
           />
 
           <section aria-labelledby="delivery-heading" className="card p-4">

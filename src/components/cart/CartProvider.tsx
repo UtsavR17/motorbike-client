@@ -51,14 +51,20 @@ function readRaw(ownerId: string | null): string | null {
   }
 }
 
-function writeLines(ownerId: string | null, lines: CartLine[]) {
+/** Saves the owner's lines; returns false when storage is blocked or full (nothing saved). */
+function writeLines(ownerId: string | null, lines: CartLine[]): boolean {
+  let saved = false;
   try {
     const store = storage();
-    if (store) writeCart(store, ownerId, lines);
+    if (store) {
+      writeCart(store, ownerId, lines);
+      saved = true;
+    }
   } catch {
     // Ignore: the cart simply will not persist.
   }
   notify();
+  return saved;
 }
 
 function subscribe(listener: () => void) {
@@ -81,8 +87,11 @@ interface CartApi {
   count: number;
   /** False during server rendering and hydration; render counts only when true. */
   ready: boolean;
-  /** Adds qty, capped at maxQty for that line. Returns "full" when the cart has no room. */
-  add(stockId: number, qty: number, price: number, maxQty: number): 'added' | 'at_max' | 'full';
+  /**
+   * Adds qty, capped at maxQty for that line. Returns "full" when the cart has no room and
+   * "error" when the device could not save the cart (storage blocked or full).
+   */
+  add(stockId: number, qty: number, price: number, maxQty: number): 'added' | 'at_max' | 'full' | 'error';
   setQty(stockId: number, qty: number, maxQty?: number): void;
   remove(stockId: number): void;
   clear(): void;
@@ -142,8 +151,7 @@ export function CartProvider({ ownerId, children }: { ownerId: string | null; ch
       if (existing >= maxQty) return 'at_max';
       const next = addLine(current, { stockId, qty: Math.min(qty, maxQty - existing), addedPrice: price });
       if (!next) return 'full';
-      writeLines(ownerId, next);
-      return 'added';
+      return writeLines(ownerId, next) ? 'added' : 'error';
     },
     [ownerId],
   );

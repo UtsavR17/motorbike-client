@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { CartProvider } from '@/components/cart/CartProvider';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
+import { NavigationTracker } from '@/components/navigation/NavigationTracker';
 import { ToastProvider } from '@/components/ui/Toast';
 import { SHOP_NAME, SHOP_TAGLINE } from '@/config/shop';
 import { getCurrentUser } from '@/lib/auth/session';
@@ -37,6 +38,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               {children}
             </main>
             <SiteFooter />
+            {/* Remembers the previous page so "Add to cart" can return to the catalogue. */}
+            <Suspense fallback={null}>
+              <NavigationTracker />
+            </Suspense>
           </ToastProvider>
         </CartProvider>
       </body>
