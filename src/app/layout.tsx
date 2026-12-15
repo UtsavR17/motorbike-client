@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import { Suspense, type ReactNode } from 'react';
+import { CartDrawerProvider, PageShell } from '@/components/cart/CartDrawer';
 import { CartProvider } from '@/components/cart/CartProvider';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
@@ -25,23 +26,28 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     // suppressHydrationWarning: browser extensions inject attributes before React loads (dev-only warning, not an app bug).
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="flex min-h-screen flex-col font-sans" suppressHydrationWarning>
-        <a
-          href="#main"
-          className="sr-only z-50 rounded-control bg-accent px-4 py-2 font-semibold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
-        >
-          Skip to content
-        </a>
         <CartProvider ownerId={user?.id ?? null}>
           <ToastProvider>
-            <SiteHeader />
-            <main id="main" className="flex-1">
-              {children}
-            </main>
-            <SiteFooter />
-            {/* Remembers the previous page so "Add to cart" can return to the catalogue. */}
-            <Suspense fallback={null}>
-              <NavigationTracker />
-            </Suspense>
+            {/* The cart drawer opens from the header icon; the page behind is inert while it is open. */}
+            <CartDrawerProvider>
+              <PageShell>
+                <a
+                  href="#main"
+                  className="sr-only z-50 rounded-control bg-accent px-4 py-2 font-semibold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+                >
+                  Skip to content
+                </a>
+                <SiteHeader />
+                <main id="main" className="flex-1">
+                  {children}
+                </main>
+                <SiteFooter />
+              </PageShell>
+              {/* Remembers the previous page so "Add to cart" can return to the catalogue. */}
+              <Suspense fallback={null}>
+                <NavigationTracker />
+              </Suspense>
+            </CartDrawerProvider>
           </ToastProvider>
         </CartProvider>
       </body>

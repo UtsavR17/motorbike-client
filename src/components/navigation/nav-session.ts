@@ -127,6 +127,7 @@ export function cancelScrollRestore(): void {
 }
 
 const RESTORE_TIMEOUT_MS = 3000;
+const RESTORE_POLL_MS = 50;
 
 /**
  * When a return to this listing was requested, scrolls back to the saved position (once the
@@ -157,7 +158,7 @@ export function restoreScrollIfRequested(url: string): void {
       events.forEach((e) => window.removeEventListener(e, cancel));
       return;
     }
-    requestAnimationFrame(step);
+    window.setTimeout(step, RESTORE_POLL_MS);
   };
-  requestAnimationFrame(step);
+  window.setTimeout(step, 0);
 }
