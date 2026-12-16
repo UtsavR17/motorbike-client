@@ -146,13 +146,18 @@ in the browser, and no real money moves.
    ```
 3. **Forward webhooks** to the app while `npm run dev` runs (keep this terminal open):
    ```bash
-   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to localhost:3000/api/stripe/webhook
+   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded --forward-to localhost:3000/api/stripe/webhook
    ```
    It prints a signing secret (`whsec_...`): put it in `STRIPE_WEBHOOK_SECRET` and restart
    `npm run dev`. Recent Stripe CLI versions require `--events` (or `--all-snapshot`, which
    forwards every event; the app answers 200 and ignores the ones it does not handle).
 4. **Currency.** `STRIPE_CURRENCY=mur` (Stripe accepts Mauritian rupees in test mode). Set
    `usd` only if MUR is rejected; amounts are then converted at `STRIPE_MUR_PER_USD`.
+5. **Hosted deployment (later).** In the Stripe Dashboard (test mode) open Developers >
+   Webhooks, add the endpoint `https://<host>/api/stripe/webhook` and select exactly these
+   events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired` and `charge.refunded`.
+   Put that endpoint's signing secret in `STRIPE_WEBHOOK_SECRET` on the host.
 
 **Test cards** (any future expiry date, any CVC, any postcode):
 
@@ -216,7 +221,10 @@ Signed-in customers (role `authenticated`, under RLS):
   with the user's session. `Supplier_Application` and `Supplier` are never queried.
 - Webhook only (service-role key): `finalize_online_order` and `expire_online_order`, plus a
   read of `Online_Order` (`OrderType`, `TotalAmount`) and `Online_Order_Item` to re-check
-  the charged amount.
+  the charged amount. Since Task 55 it also writes `Online_Order.StripeChargeID`,
+  `CardBrand`, `CardLast4`, `ReceiptUrl`, `RefundedAmount` and `RefundedAt` (each update is
+  filtered by `OrderID` and, where known, `StripePaymentIntentID`). Customers read the card,
+  receipt and refund details through the last five columns of `my_orders`.
 
 Base tables (`Stock`, `New_MotorBike`, `Supplier_Product`, `Customer`, ...) are not
 readable with the public key. Database changes are applied by the project owner, never

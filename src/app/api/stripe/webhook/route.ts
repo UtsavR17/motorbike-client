@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { currencyConfig, expectedChargeMinor } from '@/lib/commerce/money';
 import { toNumber } from '@/lib/format';
+import { chargeDetailsFrom, chargeDetailsUpdate, hasChargeDetails } from '@/lib/stripe/charge-details';
 import { getStripe } from '@/lib/stripe/server';
 import {
   handleStripeWebhook,
@@ -70,6 +71,68 @@ function deps(): WebhookDeps {
         { payment_intent: paymentIntentId, metadata: { order_id: String(orderId) } },
         { idempotencyKey: `refund-order-${orderId}` },
       );
+    },
+
+    async recordFullRefund(orderId, refundedAt) {
+      const { data, error } = await admin.from('Online_Order').select('TotalAmount').eq('OrderID', orderId).maybeSingle();
+      if (error) throw new Error(`order read failed: ${error.code ?? 'unknown'}`);
+      const total = toNumber((data as { TotalAmount: number | string | null } | null)?.TotalAmount);
+      if (total === null || total <= 0) throw new Error('order total unknown');
+      // Only the first time: a duplicate event finds RefundedAmount already set.
+      const update = await admin
+        .from('Online_Order')
+        .update({ RefundedAmount: total, RefundedAt: refundedAt })
+        .eq('OrderID', orderId)
+        .eq('RefundedAmount', 0);
+      if (update.error) throw new Error(`refund record failed: ${update.error.code ?? 'unknown'}`);
+    },
+
+    async captureChargeDetails(orderId, paymentIntentId) {
+      const intent = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] });
+      const details = chargeDetailsFrom(intent);
+      if (!hasChargeDetails(details)) throw new Error('no charge on the payment intent');
+      const { data, error } = await admin
+        .from('Online_Order')
+        .update(chargeDetailsUpdate(details))
+        .eq('OrderID', orderId)
+        .eq('StripePaymentIntentID', paymentIntentId)
+        .select('OrderID');
+      if (error) throw new Error(`charge details update failed: ${error.code ?? 'unknown'}`);
+      if (!data || data.length === 0) throw new Error('order and payment intent do not match');
+    },
+
+    async findOrderByPaymentIntent(paymentIntentId) {
+      const { data, error } = await admin
+        .from('Online_Order')
+        .select('OrderID,TotalAmount,RefundedAmount,RefundedAt')
+        .eq('StripePaymentIntentID', paymentIntentId)
+        .maybeSingle();
+      if (error) throw new Error(`order lookup failed: ${error.code ?? 'unknown'}`);
+      if (!data) return null;
+      const row = data as {
+        OrderID: number;
+        TotalAmount: number | string | null;
+        RefundedAmount: number | string | null;
+        RefundedAt: string | null;
+      };
+      return {
+        orderId: row.OrderID,
+        totalAmount: toNumber(row.TotalAmount) ?? 0,
+        refundedAmount: toNumber(row.RefundedAmount) ?? 0,
+        refundedAt: row.RefundedAt,
+      };
+    },
+
+    async saveRefund(orderId, paymentIntentId, amount, refundedAt) {
+      // .lt keeps the stored total monotonic even when two events race.
+      const row = refundedAt ? { RefundedAmount: amount, RefundedAt: refundedAt } : { RefundedAmount: amount };
+      const { error } = await admin
+        .from('Online_Order')
+        .update(row)
+        .eq('OrderID', orderId)
+        .eq('StripePaymentIntentID', paymentIntentId)
+        .lt('RefundedAmount', amount);
+      if (error) throw new Error(`refund update failed: ${error.code ?? 'unknown'}`);
     },
 
     log: logLine,
