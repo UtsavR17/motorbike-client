@@ -44,12 +44,12 @@ export const ORDER_ID_PREFIX = 'ORD-';
 // details before the demo. They are shown exactly as written until then.
 
 export const BUSINESS = {
-  legalName: '[Business legal name]',
-  addressLines: ['[Street address]', '[Town], Mauritius'],
-  phone: '[Business phone]',
-  email: '[Business email]',
+  legalName: 'BikeWorld',
+  addressLines: ['La Tour Koenig', 'Port Louis, Mauritius'],
+  phone: '243-1234',
+  email: 'utsav.fyp@gmail.com',
   /** Business Registration Number. */
-  brn: '[BRN]',
+  brn: 'C26171202',
 } as const;
 // The business is not VAT registered for these documents: no VAT is shown or charged.
 export const VAT_NOTE = 'This is not a VAT invoice.';
