@@ -5,7 +5,7 @@
 import { redirect } from 'next/navigation';
 import { AFTER_VERIFY, GOOGLE_AUTH_ENABLED, SITE_URL, verifyHref } from '@/lib/auth/config';
 import {
-  ACCOUNT_EXISTS_MSG,
+  accountExistsMessage,
   classifySignUp,
   mapEmailSendError,
   mapLoginError,
@@ -51,7 +51,9 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
   // DEC-11: an existing account is reported on the email field (no code is sent for it).
   // Unconfirmed accounts still go to /verify. See classifySignUp for the trade-off.
   const outcome = classifySignUp(result);
-  if (outcome === 'exists') return errorState(values, { fieldErrors: { email: ACCOUNT_EXISTS_MSG } });
+  if (outcome === 'exists') {
+    return errorState(values, { fieldErrors: { email: accountExistsMessage(GOOGLE_AUTH_ENABLED) } });
+  }
   if (outcome !== 'verify') return errorState(values, outcome);
   redirect(verifyHref(parsed.data.email, { next: optionalNext(raw.next) }));
 }

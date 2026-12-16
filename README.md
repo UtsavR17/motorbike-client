@@ -60,7 +60,7 @@ Other scripts:
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL. Also used to allow `next/image` remote images from `/storage/v1/object/public/**` on that host only. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public (publishable/anon) key. |
 | `NEXT_PUBLIC_SITE_URL` | Absolute site origin for auth redirect links. Default `http://localhost:3000`. |
-| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` | `true` shows "Continue with Google". Default `false` (button hidden). |
+| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` | `true` shows "Continue with Google" (the Google provider must be enabled in Supabase, see "Google sign-in setup"). Default `false` (button hidden). |
 | `NEXT_PUBLIC_SUPPLIER_PORTAL_URL` | Supplier Portal login page (the Flask app), linked after an application is approved. Development default `http://localhost:5000/supplier-portal/login`; set it to the real Flask URL when deployed. |
 | `TEST_EMAIL`, `TEST_PASSWORD`, `OTHER_CUSTOMER_ID` | Only for `npm run check:rls` / `check:orders`. Never commit real values. |
 | `STRIPE_SECRET_KEY` | Server only. Stripe **test** secret key (`sk_test_...`). Live keys are refused. |
@@ -85,9 +85,38 @@ change them. Re-apply them when setting the project up again:
 - **SMTP:** a custom SMTP server, so codes are delivered reliably and rate limits are reasonable.
 - **URL configuration:** Site URL `http://localhost:3000`, redirect URL `http://localhost:3000/**`
   (add the production URL and `<site>/**` when deploying, and set `NEXT_PUBLIC_SITE_URL`).
-- **Google (optional):** enable the Google provider with a Google OAuth client whose
-  authorised redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`, then set
-  `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`. The app returns through `/auth/callback`.
+- **Google (optional):** see the checklist below.
+
+### Google sign-in setup
+
+The code is in place; Google sign-in only needs these switches (made by the project owner).
+
+1. **Google Cloud** (Google Auth Platform): create an OAuth client of type **Web application**.
+   - Authorised JavaScript origins: `http://localhost:3000` (and the hosted origin, if any).
+   - Authorised redirect URI: the callback shown on the Supabase Google provider page,
+     `https://<project-ref>.supabase.co/auth/v1/callback` (not the app's own `/auth/callback`).
+   - Scopes: `openid`, `email` and `profile` (the defaults).
+   - While the app's audience is in **Testing**, add every Google account used for the demo as a
+     test user (or publish the app).
+2. **Supabase dashboard:** Authentication > Providers > Google: enable it and paste the Client ID
+   and Client Secret. The secret stays in Supabase; the app never needs it.
+3. **Supabase URL configuration:** Site URL `http://localhost:3000`; Redirect URLs
+   `http://localhost:3000/**` (the `**` wildcard is required because the callback carries
+   `?next=`). Add `https://<host>/**` when hosting and set `NEXT_PUBLIC_SITE_URL`.
+4. **App:** set `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` in `.env.local` and restart `npm run dev`.
+
+How it behaves:
+
+- "Continue with Google" (on `/login` and `/register`) starts a PKCE sign-in and returns through
+  `/auth/callback`, which exchanges the one-time code for a session cookie.
+- A new Google user has no customer record yet, so the callback sends them to
+  `/account/profile/complete?next=<page>`. The form is prefilled with the first and last name
+  from Google (editable), and after saving they continue to the page they started from.
+- A Google email that matches an existing confirmed email account is linked to the same user
+  by Supabase (same customer, both sign-in methods work). A walk-in customer is claimed by
+  "Complete profile" with the same NIC and email, as for email accounts.
+- A cancelled or failed Google sign-in returns to `/login` with a generic message.
+- Manual identity linking stays disabled, and `user_metadata` is never used for a decision.
 
 ### Customer RLS check
 

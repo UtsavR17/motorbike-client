@@ -6,7 +6,10 @@ import { cache } from 'react';
 import { supabaseEnv } from '@/lib/supabase/env';
 import { createClient } from '@/lib/supabase/server';
 import { loginHref } from './config';
+import { completeProfileHref } from './redirect';
 import { EXPIRED_COOKIE, projectRef, quietStaleSessionWarnings, readClaims } from './stale-session';
+
+type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
 // auth-js also prints the raw stale-session error; readClaims logs one short line instead.
 quietStaleSessionWarnings();
@@ -18,6 +21,11 @@ export interface CurrentUser {
   providers: string[];
   /** True when the account has an email + password identity. */
   hasPassword: boolean;
+  /**
+   * Display name from the sign-in provider (Google "full_name" or "name"), or null. Taken from
+   * user_metadata, which the user can edit: used only to prefill a form, never for a decision.
+   */
+  providerName: string | null;
 }
 
 export interface Customer {
@@ -78,8 +86,16 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     email: typeof claims.email === 'string' && claims.email ? claims.email : null,
     providers,
     hasPassword: providers.includes('email'),
+    providerName: providerNameOf(claims.user_metadata),
   };
 });
+
+function providerNameOf(meta: unknown): string | null {
+  if (!meta || typeof meta !== 'object') return null;
+  const m = meta as Record<string, unknown>;
+  const name = typeof m.full_name === 'string' && m.full_name.trim() ? m.full_name : m.name;
+  return typeof name === 'string' && name.trim() ? name.trim().slice(0, 200) : null;
+}
 
 /** The signed-in user's own Customer record, or null (guest, or no profile yet). */
 export const getCustomerOrNull = cache(async (): Promise<Customer | null> => {
@@ -111,6 +127,20 @@ export const getCustomerOrNull = cache(async (): Promise<Customer | null> => {
   };
 });
 
+/**
+ * Whether the user `userId` has a Customer record, read with a client that already holds their
+ * session (the OAuth callback uses the client that just exchanged the code). Null when the
+ * lookup fails, so the caller can fall back safely.
+ */
+export async function customerExistsFor(supabase: SupabaseServerClient, userId: string): Promise<boolean | null> {
+  const { data, error } = await supabase.from('Customer').select('CustomerID').eq('AuthUserID', userId).maybeSingle();
+  if (error) {
+    console.error(`[account] customer check failed: ${error.code ?? 'unknown'}`);
+    return null;
+  }
+  return Boolean(data);
+}
+
 /** Redirects guests to /login (returning to `next` afterwards). */
 export async function requireUser(next = '/account'): Promise<CurrentUser> {
   const user = await getCurrentUser();
@@ -118,11 +148,14 @@ export async function requireUser(next = '/account'): Promise<CurrentUser> {
   return user;
 }
 
-/** Like requireUser, and also sends users without a profile to the profile form. */
+/**
+ * Like requireUser, and also sends users without a profile to the profile form, which returns
+ * them to `next` once the profile exists.
+ */
 export async function requireCustomer(next = '/account'): Promise<{ user: CurrentUser; customer: Customer }> {
   const user = await requireUser(next);
   const customer = await getCustomerOrNull();
-  if (!customer) redirect('/account/profile/complete');
+  if (!customer) redirect(completeProfileHref(next));
   return { user, customer };
 }
 

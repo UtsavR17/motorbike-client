@@ -43,6 +43,22 @@ export function mapSignUpError(e: ErrorLike): Mapped | 'neutral' {
 
 export const ACCOUNT_EXISTS_MSG = 'An account with this email already exists. Sign in or reset your password.';
 
+/**
+ * The "account exists" message on /register. Supabase does not say how the existing account
+ * signs in (that would leak it), so when Google sign-in is on the message also mentions it.
+ * Login and password reset keep their neutral wording.
+ */
+export function accountExistsMessage(googleEnabled: boolean): string {
+  return googleEnabled
+    ? `${ACCOUNT_EXISTS_MSG} If you signed up with Google, use Continue with Google.`
+    : ACCOUNT_EXISTS_MSG;
+}
+
+/** True for both variants of the "account exists" message (the register form adds links). */
+export function isAccountExistsMessage(message: string | undefined): boolean {
+  return typeof message === 'string' && message.startsWith(ACCOUNT_EXISTS_MSG);
+}
+
 export interface SignUpResultLike {
   data?: { user?: { identities?: unknown[] | null } | null } | null;
   error?: ErrorLike | null;
