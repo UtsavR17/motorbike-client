@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { after, NextResponse, type NextRequest } from 'next/server';
 import { currencyConfig, expectedChargeMinor } from '@/lib/commerce/money';
 import { toNumber } from '@/lib/format';
 import { chargeDetailsFrom, chargeDetailsUpdate, hasChargeDetails } from '@/lib/stripe/charge-details';
@@ -10,6 +10,8 @@ import {
   type WebhookDeps,
 } from '@/lib/stripe/webhook-router';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sendOrderEmailOnce } from '@/lib/email/send-once';
+import { confirmationTypeOf, orderEmailDeps } from './order-email';
 
 // Stripe webhook: the only place that confirms payment. Node runtime for the Stripe SDK.
 export const runtime = 'nodejs';
@@ -135,9 +137,33 @@ function deps(): WebhookDeps {
       if (error) throw new Error(`refund update failed: ${error.code ?? 'unknown'}`);
     },
 
+    scheduleOrderEmail(orderId, kind, eventId) {
+      // Runs after the response is sent; the status code never depends on it.
+      after(async () => {
+        try {
+          const type = await confirmationTypeOf(admin, orderId);
+          await sendOrderEmailOnce({ orderId, type, eventId }, orderEmailDeps(admin, emailLogLine));
+        } catch (err) {
+          emailLogLine('error', `Email task failed (${err instanceof Error ? err.name : 'error'})`, {
+            event: eventId,
+            order: orderId,
+            email: kind,
+            reason: 'email_task_failed',
+          });
+        }
+      });
+    },
+
     log: logLine,
   };
 }
+
+/** Email lines: event and order ids, email type and reason codes only (never addresses or bodies). */
+const emailLogLine: Parameters<typeof orderEmailDeps>[1] = (level, message, fields) => {
+  const line = `[order-email] ${message} ${JSON.stringify(fields)}`;
+  if (level === 'error') console.error(line);
+  else console.info(line);
+};
 
 /** One line per event: message plus ids, type and reason code. Never bodies or secrets. */
 const logLine: WebhookDeps['log'] = (level, message, fields) => {

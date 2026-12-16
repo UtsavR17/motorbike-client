@@ -229,6 +229,7 @@ function mockDeps(over = {}) {
     captureChargeDetails: async () => {},
     findOrderByPaymentIntent: async () => null,
     saveRefund: async () => {},
+    scheduleOrderEmail: () => {},
     log: (level, message, fields) => calls.logs.push({ level, message, fields }),
     ...over,
   };

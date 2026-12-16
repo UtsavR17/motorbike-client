@@ -254,6 +254,7 @@ function fakeDeps(over = {}) {
         if (refundedAt) order.refundedAt = refundedAt;
       }
     },
+    scheduleOrderEmail: () => {},
     log: (level, message, fields) => calls.logs.push({ level, message, fields }),
     ...over,
   };

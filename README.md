@@ -68,8 +68,12 @@ Other scripts:
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only. Used exclusively by the Stripe webhook route to confirm payments. |
 | `STRIPE_CURRENCY` | `mur` (default) or `usd`. The shop always shows Rs. and stores MUR. |
 | `STRIPE_MUR_PER_USD` | Only with `usd`: rupees per dollar for the conversion (default 46, a demo value). |
+| `SMTP_USER` | Server only. Gmail address that sends order emails. |
+| `SMTP_PASSWORD` | Server only. A Gmail **App Password** made only for this shop (see "Order emails"). |
+| `EMAIL_FROM` | Server only. The From address: the same Gmail address (or a verified "Send mail as" alias). |
+| `SMTP_HOST`, `SMTP_PORT` | Optional. Default `smtp.gmail.com` and `465` (implicit TLS); `587` uses STARTTLS. |
 
-The browser only ever sees the public key. The three server-only secrets above live in
+The browser only ever sees the public key. The server-only secrets above live in
 `.env.local` (git-ignored; only `.env.example` is committed), are read only in
 `server-only` modules, and are never logged or rendered.
 
@@ -212,6 +216,54 @@ first, the deposit is refunded automatically. Cancellations are handled by the d
   order is a 404). The pages read `my_orders` with the customer's session; nothing is public
   or reachable by token. Only `paid_at` (set by the webhook) makes an order paid.
 
+### Order emails
+
+When the webhook confirms a payment, the customer gets **one** email: "Order ORD-000091
+confirmed: invoice and receipt" (or "Reservation ... confirmed: deposit invoice and receipt"),
+with the order summary, the fulfilment details and links to the invoice page, the receipt
+page and the Stripe receipt (when stored). Stripe sends no receipt emails in test mode, and
+the app never sets `receipt_email`, so this is the only receipt email in live mode too.
+
+Setup (Gmail):
+
+1. Use a Gmail account for the shop. Turn on **2-Step Verification** (Google Account >
+   Security), then open **App passwords** and create one named for the shop.
+2. In `.env.local` set `SMTP_USER` (the Gmail address), `SMTP_PASSWORD` (the 16 character
+   app password) and `EMAIL_FROM` (the same Gmail address: Gmail rewrites any other From
+   unless it is a verified "Send mail as" alias). Restart `npm run dev`.
+3. Gmail sends to about **500 recipients a day** from a personal account; more is blocked
+   for up to 24 hours. Enough for the demo. The app password is revoked when the Google
+   password changes.
+
+How it works:
+
+- The email is sent after the webhook has answered Stripe (`after()` from `next/server`),
+  so a slow or failing mail server never changes the webhook's status code and never
+  changes an order.
+- **At most once** per order and email type: the webhook first claims a row in
+  `Online_Order_Email` (unique order and type), then sends, then records `sent` or `failed`
+  with a short code (`smtp_auth`, `smtp_timeout`, `smtp_other`, `not_configured`,
+  `order_unavailable`, `no_recipient`). A duplicate or retried Stripe event finds the claim
+  and sends nothing. A row left as `sending` (crash between send and record) and a `failed`
+  row are never resent automatically.
+- Missing SMTP settings are not an error: the row is recorded as `not_configured` and the
+  log shows `email_not_configured`.
+- Logs carry the event id, order id, email type and reason code only; never the address,
+  the message or the SMTP settings. The address is read from `Customer.Email` and is not
+  stored in the email log.
+
+Manual test: run `stripe listen` (with `charge.refunded` in the events list), pay with
+`4242 4242 4242 4242`, and check the inbox of the test customer; then run
+`stripe events resend <evt id>` for that payment and confirm no second email arrives.
+
+Three different documents:
+
+| Document | Made by | What it is |
+|---|---|---|
+| Stripe receipt | Stripe | Proof of the card payment, hosted by Stripe (`receipt_url`); the link expires after 30 days. |
+| Invoice (`INV-...`) | This app | The dealership's sales document for the order (deposit invoice for a reservation). |
+| Confirmation email | This app | "Order confirmed" with the summary and links to the invoice, our receipt page and the Stripe receipt. |
+
 ## Database contract
 
 The app may query only these objects (all readable by `anon` and `authenticated`):
@@ -245,8 +297,10 @@ Signed-in customers (role `authenticated`, under RLS):
   read of `Online_Order` (`OrderType`, `TotalAmount`) and `Online_Order_Item` to re-check
   the charged amount. Since Task 55 it also writes `Online_Order.StripeChargeID`,
   `CardBrand`, `CardLast4`, `ReceiptUrl`, `RefundedAmount` and `RefundedAt` (each update is
-  filtered by `OrderID` and, where known, `StripePaymentIntentID`). Customers read the card,
-  receipt and refund details through the last five columns of `my_orders`.
+  filtered by `OrderID` and, where known, `StripePaymentIntentID`), reads the order, its items
+  and the customer's name and email for the confirmation email, and claims and records rows
+  in `Online_Order_Email` (never readable by customers). Customers read the card, receipt and
+  refund details through the last five columns of `my_orders`.
 
 Base tables (`Stock`, `New_MotorBike`, `Supplier_Product`, `Customer`, ...) are not
 readable with the public key. Database changes are applied by the project owner, never

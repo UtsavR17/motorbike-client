@@ -71,6 +71,12 @@ export interface WebhookDeps {
    * of order events never lower it); `refundedAt` is set only for the first refund.
    */
   saveRefund(orderId: number, paymentIntentId: string, amount: number, refundedAt: string | null): Promise<void>;
+  /**
+   * Queues an order email to run after the response is sent (next/server after()). It must
+   * not throw or wait: the email can never change the webhook's status code. Sending at most
+   * once per order and email type is enforced by the email log (lib/email/send-once.ts).
+   */
+  scheduleOrderEmail(orderId: number, kind: 'confirmation', eventId: string): void;
   /** Charge currency in use (for example "mur"). */
   currency: string;
   /** Logs ids, types and reason codes only, never bodies, keys or card data. */
@@ -114,7 +120,8 @@ export type WebhookReason =
   | 'charge_details_unavailable'
   | 'refund_record_failed'
   | 'refund_amount_invalid'
-  | 'refund_unchanged';
+  | 'refund_unchanged'
+  | 'email_schedule_failed';
 
 /** Permanent errors from finalize_online_order: retrying will not help. */
 const PERMANENT: { token: string; reason: WebhookReason }[] = [
@@ -218,6 +225,13 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
       ...base,
       reason: 'charge_details_unavailable',
     });
+  }
+  // Confirmation email, after the response. A duplicate event reaches here too; the email log
+  // makes sure the customer still gets only one.
+  try {
+    deps.scheduleOrderEmail(orderId, 'confirmation', event.id);
+  } catch (err) {
+    deps.log('error', `Confirmation email not queued (${errorName(err)})`, { ...base, reason: 'email_schedule_failed' });
   }
   deps.log('info', result === 'paid' ? 'Order paid' : 'Order already paid (duplicate event)', base);
   return { status: 200, outcome: result === 'paid' ? 'finalized' : 'already_paid' };

@@ -64,6 +64,8 @@ export interface OrderDocument {
   total: number;
   /** Fulfilment sentence ("Home delivery to ...", "Store pickup at the dealership", ...). */
   fulfilment: string;
+  /** "Estimated delivery by 21 Dec 2026" or "Ready for pickup from 17 Dec 2026"; parts only. */
+  estimate: string | null;
   reservation: ReservationTerms | null;
   paid: boolean;
   cancelled: boolean;
@@ -126,6 +128,14 @@ export function refundLineOf(order: MyOrder): string | null {
   const full = cents(order.refundedAmount) >= cents(order.total);
   const on = dateOf(order.refundedAt);
   return `${full ? 'Refunded' : 'Partially refunded'} ${formatAmount(order.refundedAmount)}${on ? ` on ${on}` : ''}`;
+}
+
+/** Estimated date sentence of a parts order (same wording as the order page). */
+export function estimateOf(order: MyOrder): string | null {
+  if (order.orderType === 'Reservation') return null;
+  const date = formatDate(order.estimatedDate);
+  if (!date) return null;
+  return order.fulfilment === 'Pickup' ? `Ready for pickup from ${date}` : `Estimated delivery by ${date}`;
 }
 
 function fulfilmentText(order: MyOrder): string {
@@ -215,6 +225,7 @@ export function buildOrderDocument(order: MyOrder, items: MyOrderItem[], buyer: 
         },
     total: order.total,
     fulfilment: fulfilmentText(order),
+    estimate: estimateOf(order),
     reservation: reservation
       ? {
           bikeDescription: order.bikeDescription ?? 'Motorcycle',
