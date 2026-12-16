@@ -7,6 +7,15 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ProductImage } from '@/components/ui/ProductImage';
 import { StockBadge } from '@/components/ui/StockBadge';
 import { getCartItemsAction, type CartItemInfo } from '@/lib/actions/cart';
+import {
+  buildCartRows,
+  emptyLookup,
+  failLookup,
+  lookupPending,
+  mergeLookup,
+  priceChanged,
+  type LookupCache,
+} from '@/lib/cart/rows';
 import { formatMoney } from '@/lib/format';
 import { useCart } from './CartProvider';
 import { QuantityStepper } from './QuantityStepper';
@@ -15,46 +24,30 @@ export interface CartIssue {
   stockId: number | null;
 }
 
-/** Cart lines joined with fresh catalogue data. Shared by /cart and /checkout. */
+/**
+ * Cart lines joined with fresh catalogue data. Shared by /cart, /checkout and the cart drawer.
+ * Lines already looked up keep their data while the cart is re-read after a change.
+ */
 export function useCartItems() {
   const { lines, ready } = useCart();
   const ids = useMemo(() => lines.map((l) => l.stockId).sort((a, b) => a - b).join(','), [lines]);
-  const [state, setState] = useState<{ ids: string; items: CartItemInfo[] | null; failed: boolean }>({
-    ids: '',
-    items: null,
-    failed: false,
-  });
+  const [cache, setCache] = useState<LookupCache<CartItemInfo>>(emptyLookup);
 
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
     const stockIds = ids ? ids.split(',').map(Number) : [];
     getCartItemsAction(stockIds)
-      .then((items) => !cancelled && setState({ ids, items, failed: false }))
-      .catch(() => !cancelled && setState({ ids, items: [], failed: true }));
+      .then((items) => !cancelled && setCache((prev) => mergeLookup(prev, stockIds, items)))
+      .catch(() => !cancelled && setCache((prev) => failLookup(prev, stockIds)));
     return () => {
       cancelled = true;
     };
   }, [ids, ready]);
 
-  const loading = !ready || state.ids !== ids || state.items === null;
-  const byId = new Map((state.items ?? []).map((i) => [i.stockId, i]));
-  const rows = lines.map((line) => {
-    const info = byId.get(line.stockId) ?? null;
-    const problem: 'missing' | 'out_of_stock' | 'too_many' | null = !info
-      ? state.failed
-        ? null // Lookup failed: we cannot tell, so do not claim the item is gone.
-        : 'missing'
-      : info.maxQty <= 0
-        ? 'out_of_stock'
-        : line.qty > info.maxQty
-          ? 'too_many'
-          : null;
-    return { line, info, problem };
-  });
-  const subtotal = rows.reduce((sum, r) => (r.info && !r.problem ? sum + r.info.price * r.line.qty : sum), 0);
-  const blocked = state.failed || rows.some((r) => r.problem !== null || !r.info);
-  return { ready, loading, failed: state.failed, rows, subtotal, blocked };
+  const loading = !ready || lookupPending(cache, lines);
+  const { rows, subtotal, blocked } = buildCartRows(lines, cache.byId, cache.failed);
+  return { ready, loading, failed: cache.failed, rows, subtotal, blocked };
 }
 
 export function CartView({ signedIn, issue }: { signedIn: boolean; issue: CartIssue | null }) {
@@ -108,7 +101,7 @@ export function CartView({ signedIn, issue }: { signedIn: boolean; issue: CartIs
           {rows.map(({ line, info, problem }) => {
             const name = info ? info.name : 'Item no longer available';
             const href = info ? `/parts/${info.partId}?brand=${info.brandId}&variant=${info.stockId}` : null;
-            const priceChanged = info && line.addedPrice > 0 && Math.abs(line.addedPrice - info.price) >= 0.005;
+            const changed = info && priceChanged(line, info);
             return (
               <li key={line.stockId} className={`card flex gap-4 p-4 ${problem ? 'border-warn' : ''}`}>
                 <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-control border border-line sm:h-24 sm:w-24">
@@ -130,7 +123,7 @@ export function CartView({ signedIn, issue }: { signedIn: boolean; issue: CartIs
                     {info && <p className="font-bold">{formatMoney(info.price)}</p>}
                   </div>
 
-                  {priceChanged && (
+                  {changed && (
                     <p className="text-sm font-medium text-warn">
                       Price changed from {formatMoney(line.addedPrice)} to {formatMoney(info.price)}.
                     </p>

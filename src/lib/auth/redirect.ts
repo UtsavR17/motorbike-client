@@ -26,3 +26,29 @@ export function safeNext(value: unknown, fallback: string = DEFAULT_AFTER_LOGIN)
   }
   return v;
 }
+
+/** Where a customer lands after signing in when there is no safe "next": the home page. */
+export const AFTER_SIGN_IN = '/';
+
+/**
+ * Destination after a successful sign-in (password or Google): the safe "next" path (for
+ * example /checkout from the cart, or the page where "Sign in" was clicked), otherwise the
+ * home page. Registration, email verification and password reset keep their own targets.
+ */
+export function afterSignInPath(next: unknown): string {
+  return safeNext(next, AFTER_SIGN_IN);
+}
+
+/** Sign-in, registration, verification and password pages never become the "next" of Sign in. */
+const AUTH_PAGE = /^\/(?:login|register|verify|forgot-password|reset-password|auth)(?:[/?]|$)/;
+
+/**
+ * The "Sign in" link for the page the customer is on (path and query): /login?next=<that
+ * page>, so they come back to it after signing in. Plain /login on the home page, on the auth
+ * pages and for anything safeNext refuses.
+ */
+export function signInHref(currentPath: unknown): string {
+  const next = safeNext(currentPath, '');
+  if (!next || next === '/' || AUTH_PAGE.test(next)) return '/login';
+  return `/login?next=${encodeURIComponent(next)}`;
+}

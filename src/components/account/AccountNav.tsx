@@ -18,7 +18,7 @@ const LINKS = [
 
 export function AccountNav() {
   // Sign-out removes this account's cart from the device (DEC-10).
-  const { clearOnSignOut } = useCart();
+  const { onSignOut } = useCart();
   const pathname = usePathname();
   return (
     <nav aria-label="Account" className="card p-2">
@@ -41,7 +41,7 @@ export function AccountNav() {
           );
         })}
         <li className="lg:mt-2 lg:border-t lg:border-line lg:pt-2">
-          <form action={signOutAction} onSubmit={clearOnSignOut}>
+          <form action={signOutAction} onSubmit={onSignOut}>
             <button
               type="submit"
               className="flex w-full items-center gap-2 rounded-control px-3 py-2 text-sm font-medium text-ink hover:bg-page"

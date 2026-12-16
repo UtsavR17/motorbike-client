@@ -2,7 +2,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { currencyConfig, expectedChargeMinor } from '@/lib/commerce/money';
 import { toNumber } from '@/lib/format';
 import { getStripe } from '@/lib/stripe/server';
-import { handleStripeWebhook, type FinalizeResult, type WebhookDeps } from '@/lib/stripe/webhook-router';
+import {
+  handleStripeWebhook,
+  unverifiedEventIds,
+  type FinalizeResult,
+  type WebhookDeps,
+} from '@/lib/stripe/webhook-router';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 // Stripe webhook: the only place that confirms payment. Node runtime for the Stripe SDK.
@@ -67,23 +72,32 @@ function deps(): WebhookDeps {
       );
     },
 
-    log(level, message, fields) {
-      const line = `[stripe-webhook] ${message} ${JSON.stringify(fields)}`;
-      if (level === 'error') console.error(line);
-      else console.info(line);
-    },
+    log: logLine,
   };
 }
+
+/** One line per event: message plus ids, type and reason code. Never bodies or secrets. */
+const logLine: WebhookDeps['log'] = (level, message, fields) => {
+  const line = `[stripe-webhook] ${message} ${JSON.stringify(fields)}`;
+  if (level === 'error') console.error(line);
+  else console.info(line);
+};
 
 export async function POST(request: NextRequest) {
   // Raw body: the signature is computed over the exact bytes Stripe sent.
   const raw = await request.text();
-  let result;
+  let webhookDeps: WebhookDeps;
   try {
-    result = await handleStripeWebhook(raw, request.headers.get('stripe-signature'), deps());
+    webhookDeps = deps();
   } catch {
-    console.error('[stripe-webhook] configuration error');
-    result = { status: 500 as const, outcome: 'error' as const };
+    // Missing keys or settings: 500 so Stripe retries once the server is fixed.
+    logLine(
+      'error',
+      'Configuration error: check STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (event id and type unverified)',
+      { ...unverifiedEventIds(raw), order: null, reason: 'config_error' },
+    );
+    return NextResponse.json({ received: false, outcome: 'error' }, { status: 500 });
   }
+  const result = await handleStripeWebhook(raw, request.headers.get('stripe-signature'), webhookDeps);
   return NextResponse.json({ received: result.status === 200, outcome: result.outcome }, { status: result.status });
 }

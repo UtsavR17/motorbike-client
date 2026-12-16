@@ -5,12 +5,19 @@
 import { MAX_CART_LINES, MAX_LINE_QTY } from '@/config/shop';
 
 // Carts are stored on the device, one per account (DEC-10): "motohub-cart-v2:<userId>" for a
-// signed-in customer and "motohub-cart-v2:guest" for guests. They do not roam between devices.
+// signed-in customer and "motohub-cart-v2:guest" for guests. They do not roam between devices
+// (a database cart is out of scope). Signing out does not delete the account's cart: the
+// visible cart switches to the guest cart, and the account's cart comes back when the same
+// account signs in on this device again (Task 53 C). Isolation comes from the keys: a guest
+// only ever reads the guest key, and an account only its own key.
 export const CART_KEY_PREFIX = 'motohub-cart-v2:';
 export const GUEST_OWNER = 'guest';
 /** Pre-v2 single cart (owner unknown): deleted on first load, never imported. */
 export const LEGACY_CART_KEY = 'motohub-cart-v1';
-/** The account whose cart was last shown on this device; used to clear it after sign-out. */
+/**
+ * The account whose cart is shown on this device now (absent for a guest). Removed on
+ * sign-out; other open tabs watch it (storage event) to switch to the guest cart as well.
+ */
 export const LAST_OWNER_KEY = 'motohub-cart-owner';
 /** Ignore stored carts larger than this many characters (corrupt or tampered data). */
 const MAX_STORED_LENGTH = 10_000;
@@ -79,12 +86,48 @@ export function addLine(lines: CartLine[], line: CartLine): CartLine[] | null {
   return normaliseCart([...lines, { ...line, qty: clampQty(line.qty) }]);
 }
 
+export type AddResult = 'added' | 'at_max' | 'full';
+
+/**
+ * Adds qty of a stock item, capped so the line never exceeds maxQty (stock and per-item limit).
+ * "at_max" when the line is already at the cap, "full" when a new line does not fit the cart.
+ */
+export function addToCart(
+  lines: CartLine[],
+  stockId: number,
+  qty: number,
+  price: number,
+  maxQty: number,
+): { result: AddResult; lines: CartLine[] } {
+  const existing = lines.find((l) => l.stockId === stockId)?.qty ?? 0;
+  if (existing >= maxQty) return { result: 'at_max', lines };
+  const next = addLine(lines, { stockId, qty: Math.min(qty, maxQty - existing), addedPrice: price });
+  return next ? { result: 'added', lines: next } : { result: 'full', lines };
+}
+
 export function setLineQty(lines: CartLine[], stockId: number, qty: number, max?: number): CartLine[] {
   return lines.map((l) => (l.stockId === stockId ? { ...l, qty: clampQty(qty, max) } : l));
 }
 
 export function removeLine(lines: CartLine[], stockId: number): CartLine[] {
   return lines.filter((l) => l.stockId !== stockId);
+}
+
+/**
+ * Undo of a removal: puts the line back at its old position with its old quantity, capped at
+ * maxQty (current stock and per-item limit; a maxQty of 0 keeps the old quantity so the line
+ * shows as unavailable again). If the item was added again meanwhile the quantities add up.
+ * Returns null when a new line no longer fits the cart.
+ */
+export function restoreLine(lines: CartLine[], removed: CartLine, index: number, maxQty: number): CartLine[] | null {
+  if (!isStockId(removed.stockId)) return lines;
+  const cap = maxQty > 0 ? Math.min(maxQty, MAX_LINE_QTY) : MAX_LINE_QTY;
+  if (lines.some((l) => l.stockId === removed.stockId)) {
+    return lines.map((l) => (l.stockId === removed.stockId ? { ...l, qty: clampQty(l.qty + removed.qty, cap) } : l));
+  }
+  if (lines.length >= MAX_CART_LINES) return null;
+  const at = Math.min(Math.max(0, Math.trunc(index) || 0), lines.length);
+  return [...lines.slice(0, at), { ...removed, qty: clampQty(removed.qty, cap) }, ...lines.slice(at)];
 }
 
 export function cartCount(lines: CartLine[]): number {
@@ -120,25 +163,20 @@ export function mergeCarts(user: CartLine[], guest: CartLine[]): CartLine[] {
 }
 
 /**
- * Brings the device in line with the current owner (call on load and whenever it changes):
+ * Brings the device in line with the owner shown now (call on load and whenever it changes):
  * - deletes the legacy single cart (owner unknown, never imported);
- * - deletes the cart of a previous signed-in owner that is no longer the current one
- *   (sign-out, session expiry or another account signing in on this device);
- * - for a signed-in owner, merges the guest cart into theirs and deletes the guest cart.
- * Returns true when anything changed.
+ * - for a signed-in owner, merges the guest cart into theirs (quantities add up per stock id
+ *   within the caps), deletes the guest cart and records the owner as the one shown;
+ * - for a guest, clears the shown owner.
+ * Other accounts' carts are left alone: they stay on the device for their own next sign-in
+ * and are never read for anyone else.
+ * Returns true when any cart changed.
  */
 export function syncCartOwner(store: KeyValueStore, ownerId: string | null): boolean {
   let changed = false;
   if (store.getItem(LEGACY_CART_KEY) !== null) {
     store.removeItem(LEGACY_CART_KEY);
     changed = true;
-  }
-  const previous = store.getItem(LAST_OWNER_KEY) || null;
-  if (previous && previous !== ownerId) {
-    if (store.getItem(cartKey(previous)) !== null) changed = true;
-    store.removeItem(cartKey(previous));
-    // Payment tracking belongs to that account too.
-    store.removeItem(clearedOrdersKey(previous));
   }
   if (ownerId) {
     const guest = readCart(store, null);
@@ -147,20 +185,34 @@ export function syncCartOwner(store: KeyValueStore, ownerId: string | null): boo
       store.removeItem(cartKey(null));
       changed = true;
     }
-    store.setItem(LAST_OWNER_KEY, ownerId);
-  } else if (previous) {
+    // Same value: no write, so other tabs get no storage event.
+    if (store.getItem(LAST_OWNER_KEY) !== ownerId) store.setItem(LAST_OWNER_KEY, ownerId);
+  } else if (store.getItem(LAST_OWNER_KEY) !== null) {
     store.removeItem(LAST_OWNER_KEY);
   }
   return changed;
 }
 
-/** Clears the signed-in owner's cart on sign-out (before the page reloads). */
-export function clearOwnerCart(store: KeyValueStore, ownerId: string | null): void {
-  store.removeItem(cartKey(ownerId));
-  if (ownerId) {
-    store.removeItem(clearedOrdersKey(ownerId));
-    store.removeItem(LAST_OWNER_KEY);
-  }
+/**
+ * Sign-out on this device (before the request): the account's cart and its paid-order
+ * tracking stay stored; only the shown owner is cleared, so this tab and, through the storage
+ * event, the other open tabs show the guest cart.
+ */
+export function markSignedOut(store: KeyValueStore): void {
+  store.removeItem(LAST_OWNER_KEY);
+}
+
+/**
+ * For a tab that shows `accountId`'s cart: what a storage event on another tab means.
+ * "guest" when the shown owner was removed or became another account (sign-out or a different
+ * sign-in elsewhere), "account" when it is this account again, null when the event is unrelated.
+ */
+export function shownOwnerChange(
+  accountId: string | null,
+  event: { key: string | null; newValue: string | null },
+): 'guest' | 'account' | null {
+  if (!accountId || event.key !== LAST_OWNER_KEY) return null;
+  return event.newValue === accountId ? 'account' : 'guest';
 }
 
 /* ------------------- Cleared-once tracking after payment ------------------ */

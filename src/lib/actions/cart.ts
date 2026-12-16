@@ -14,6 +14,7 @@ export interface CartItemInfo {
   brandId: number;
   name: string;
   brand: string;
+  category: string | null;
   size: string;
   price: number;
   stockStatus: StockStatus;
@@ -30,6 +31,7 @@ interface VariantRow {
   brand_id: number;
   part_name: string;
   brand: string;
+  category: string | null;
   size: string | null;
   price: number | string;
   stock_status: StockStatus;
@@ -49,7 +51,7 @@ export async function getCartItemsAction(stockIds: number[]): Promise<CartItemIn
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('catalog_part_variants')
-    .select('stock_id,part_id,brand_id,part_name,brand,size,price,stock_status,qty_available,image_url')
+    .select('stock_id,part_id,brand_id,part_name,brand,category,size,price,stock_status,qty_available,image_url')
     .in('stock_id', ids);
   if (error) {
     console.error(`[cart] lookup failed: ${error.code ?? 'unknown'}`);
@@ -63,6 +65,7 @@ export async function getCartItemsAction(stockIds: number[]): Promise<CartItemIn
       brandId: r.brand_id,
       name: r.part_name,
       brand: r.brand,
+      category: r.category,
       size: sizeLabel(r.size),
       price: toNumber(r.price) ?? 0,
       stockStatus: r.stock_status,
