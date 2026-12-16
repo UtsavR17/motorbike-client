@@ -194,6 +194,14 @@ order's `TotalAmount` (parts orders are still checked against their items). It t
 and sets the visit-by date (payment date + 7 days). If another customer reserved the unit
 first, the deposit is refunded automatically. Cancellations are handled by the dealership.
 
+**Card, receipt and refund details.** After a payment is confirmed the webhook reads the
+PaymentIntent's latest charge and stores the card brand and last four digits, the charge id
+and Stripe's receipt link on the order (never the full card number). Refunds made later in
+the Stripe Dashboard (full or partial) arrive as `charge.refunded`; the webhook stores the
+total refunded so far (an absolute amount, so repeated or out-of-order events never count a
+refund twice) and the date of the first refund. They show on the order page, the invoice and
+the receipt. The automatic refund of an oversold order is recorded on the order directly.
+
 ### Invoices, receipts and order summaries
 
 - **Order page** (`/account/orders/<id>`): items with Subtotal, Delivery (or Store pickup)
@@ -320,16 +328,20 @@ src/
   app/                        routes: /, /parts, /parts/[partId], /bikes, /bikes/[modelId],
                               /services, /cart, plus loading, error and not-found UI
     login, register, verify, forgot-password, reset-password, auth/callback
-    account/                  overview, orders (+ detail), profile (+ complete), security, garage
-    cart, checkout (+ success, cancelled), api/stripe/webhook
+    account/                  overview, orders (+ detail, invoice, receipt), profile (+ complete),
+                              security, garage
+    cart, checkout (+ success, cancelled)
+    api/stripe/webhook        route.ts (the only service-role user) + order-email.ts
   components/
     layout/                   header, mobile menu, search box, footer
     catalog/                  cards, vehicle finder, filters, sort links, trust strip
     ui/                       image with placeholder, badges, pagination, empty states, skeletons
     forms/                    field, message, submit button, focus-on-error hook
     account/                  auth, profile and garage forms, account navigation
-    cart/, checkout/, orders/ cart provider and view, checkout form, order badges and summaries
-  config/shop.ts              shop constants (currency, page size, delivery text, deposit %)
+    cart/, checkout/, orders/ cart provider and view, checkout form, order badges, summaries,
+                              invoice and receipt documents, print button
+  config/shop.ts              shop constants (currency, page size, delivery text, deposit %,
+                              business details for invoices: placeholders in square brackets)
   lib/
     supabase/                 browser, server and proxy clients (publishable key only)
     catalog/                  server-only data access for the views and RPC
@@ -338,7 +350,10 @@ src/
     account/                  garage and order data, notices
     cart/, checkout/          cart storage format, checkout validation and error mapping
     commerce/money.ts         MUR to Stripe minor units (toMinorUnits)
-    stripe/                   server-only Stripe client (test keys only) and the webhook router
+    stripe/                   server-only Stripe client (test keys only), the webhook router and
+                              charge and refund parsing
+    orders/                   order row mapping and the invoice and receipt document model
+    email/                    SMTP settings, email templates, send-once protocol, mailer
     supabase/admin.ts         service-role client: imported ONLY by the webhook route
     params.ts                 validated URL parameter parsing and canonical URLs
     format.ts, labels.ts      money, ranges and display helpers
