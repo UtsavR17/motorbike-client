@@ -1,6 +1,6 @@
 // Single place for shop-wide constants. Change values here, not in components.
 
-export const SHOP_NAME = 'Moto Hub';
+export const SHOP_NAME = 'BikeWorld';
 export const SHOP_TAGLINE = 'Motorcycles, genuine parts and servicing';
 
 export const CURRENCY_LABEL = 'Rs.';
