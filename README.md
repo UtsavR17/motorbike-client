@@ -190,6 +190,28 @@ order's `TotalAmount` (parts orders are still checked against their items). It t
 and sets the visit-by date (payment date + 7 days). If another customer reserved the unit
 first, the deposit is refunded automatically. Cancellations are handled by the dealership.
 
+### Invoices, receipts and order summaries
+
+- **Order page** (`/account/orders/<id>`): items with Subtotal, Delivery (or Store pickup)
+  "Free (Rs. 0.00)" and Total; a Payment block with the payment status (Awaiting payment,
+  Paid, Partially refunded, Refunded, Not charged), the card used ("Card (Visa ending 4242)
+  via Stripe", or "Card details not recorded" for orders paid before Task 55) and any refund
+  recorded by the webhook. "View invoice" and "View receipt" appear once the order is paid.
+- **Invoice** (`/account/orders/<id>/invoice`): our sales document. Number `INV-` plus the
+  6 digit order id (`INV-000091` for `ORD-000091`), dated by the payment date in Mauritius
+  time. Seller details come from `BUSINESS` in `src/config/shop.ts` (placeholders in square
+  brackets until replaced), with "This is not a VAT invoice." Reservations get a "Deposit
+  invoice" showing the full price, the deposit paid, the balance due at the dealership and
+  the visit-by date.
+- **Receipt** (`/account/orders/<id>/receipt`): proof of the card payment (amount, date and
+  time, method, references, refunds) with a link to Stripe's own receipt while it is stored.
+  Stripe's link expires after 30 days; our receipt page does not.
+- Both pages have a "Print or save as PDF" button (the browser's print dialog; no PDF
+  library). Print CSS hides the site header, footer and account menu and prints on A4.
+- Access: the customer's own orders only (another customer's id, an unknown id or an unpaid
+  order is a 404). The pages read `my_orders` with the customer's session; nothing is public
+  or reachable by token. Only `paid_at` (set by the webhook) makes an order paid.
+
 ## Database contract
 
 The app may query only these objects (all readable by `anon` and `authenticated`):

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function AccountLayout({ children }: { children: ReactNode }) {
   return (
     <div className="container-page grid gap-6 py-6 lg:grid-cols-[220px_1fr] lg:gap-8 lg:py-10">
-      <aside>
+      <aside className="print-hide">
         <AccountNav />
       </aside>
       <div className="min-w-0">{children}</div>

@@ -223,6 +223,15 @@ async function checkReservations() {
     const t = await supabase.from(table).select().limit(1);
     report(`7l Cannot read ${table} directly`, denied(t), why(t.error));
   }
+
+  /* 8. Task 55: payment details in my_orders; the email log is staff and webhook only */
+  const details = await supabase
+    .from('my_orders')
+    .select('order_id,card_brand,card_last4,receipt_url,refunded_amount,refunded_at')
+    .limit(5);
+  report('8a my_orders has the card, receipt and refund columns', !details.error, why(details.error));
+  const emails = await supabase.from('Online_Order_Email').select().limit(1);
+  report('8b Cannot read Online_Order_Email', denied(emails), why(emails.error));
 }
 
 main().catch((err) => {

@@ -5,6 +5,7 @@ import { Check, XCircle } from 'lucide-react';
 import { Notice } from '@/components/forms/FormMessage';
 import { CancelOrderButton } from '@/components/orders/CancelOrderButton';
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
+import { PaymentSummary } from '@/components/orders/PaymentSummary';
 import { FulfilmentDetails, OrderItemsTable } from '@/components/orders/OrderSummary';
 import {
   CollectFromDealership,
@@ -18,6 +19,7 @@ import { requireCustomer } from '@/lib/auth/session';
 import { orderIdSchema } from '@/lib/checkout/validation';
 import { isReservationExpired } from '@/lib/commerce/reservation';
 import { formatDate, formatOrderId } from '@/lib/format';
+import { cancellationText } from '@/lib/orders/documents';
 import { orderTypeLabel } from '@/lib/orders/status';
 import type { SearchParams } from '@/lib/params';
 
@@ -93,11 +95,8 @@ export default async function OrderDetailPage({
       {order.status === 'Cancelled' ? (
         <div className="flex gap-3 rounded-control bg-bad-soft px-4 py-3 text-sm text-bad" role="status">
           <XCircle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
-          <span>
-            {reservation
-              ? 'This reservation was cancelled and the motorcycle is no longer held for you. If a deposit was taken, the refund appears on your card within a few working days. For questions, please contact the dealership.'
-              : `This order was cancelled. ${order.paidAt ? 'Your payment has been refunded.' : 'Nothing was charged.'} If a payment was taken, the refund appears on your card within a few working days.`}
-          </span>
+          {/* From the refund the Stripe webhook recorded, never guessed from the paid date. */}
+          <span>{cancellationText(order)}</span>
         </div>
       ) : (
         order.status !== 'Pending Payment' && (
@@ -124,6 +123,8 @@ export default async function OrderDetailPage({
         )
       )}
 
+      {order.status !== 'Pending Payment' && <PaymentSummary order={order} />}
+
       {reservation ? (
         <>
           <ReservationDetails order={order} />
@@ -133,7 +134,7 @@ export default async function OrderDetailPage({
         <>
           <section aria-labelledby="items-heading" className="space-y-3">
             <h2 id="items-heading" className="font-semibold">Items</h2>
-            <OrderItemsTable items={items} total={order.total} />
+            <OrderItemsTable items={items} total={order.total} fulfilment={order.fulfilment} />
           </section>
           <FulfilmentDetails order={order} />
         </>

@@ -127,7 +127,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
             </>
           ) : (
             <>
-              <OrderItemsTable items={items} total={order.total} />
+              <OrderItemsTable items={items} total={order.total} fulfilment={order.fulfilment} />
               <FulfilmentDetails order={order} />
             </>
           ))}
@@ -136,6 +136,12 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
           <Link href={`/account/orders/${order.id}`} className="btn-dark h-11">
             {reservation ? 'View reservation' : 'View order'}
           </Link>
+          {/* paid_at is set only by the webhook; this page never marks anything paid. */}
+          {order.paidAt && !cancelled && (
+            <Link href={`/account/orders/${order.id}/receipt`} className="btn-outline h-11">
+              View receipt
+            </Link>
+          )}
           {reservation ? (
             <Link href="/bikes" className="btn-outline h-11">Browse motorcycles</Link>
           ) : (

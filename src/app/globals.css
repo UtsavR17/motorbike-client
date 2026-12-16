@@ -107,3 +107,40 @@
     animation: toast-fade-in 150ms linear;
   }
 }
+
+/* Invoices and receipts: "Print or save as PDF" (Task 55). Site chrome (header, footer,
+   account menu, cart drawer, toasts) and on-page buttons carry .print-hide; the document
+   prints alone on a clean A4 page. */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  [data-print-document] {
+    border: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid-page;
+  }
+
+  [data-print-document] a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Keep the navy and orange accents when printing. */
+  [data-print-document],
+  [data-print-document] * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

@@ -38,6 +38,24 @@ export const CHECKOUT_SESSION_MINUTES = 30;
 // Order ids are shown as ORD-000123.
 export const ORDER_ID_PREFIX = 'ORD-';
 
+/* ---------------------------- Invoices and receipts ---------------------------- */
+// Seller details printed on invoices, receipts and order emails (Task 55).
+// PLACEHOLDERS: every value in [square brackets] must be replaced with the real business
+// details before the demo. They are shown exactly as written until then.
+
+export const BUSINESS = {
+  legalName: '[Business legal name]',
+  addressLines: ['[Street address]', '[Town], Mauritius'],
+  phone: '[Business phone]',
+  email: '[Business email]',
+  /** Business Registration Number. */
+  brn: '[BRN]',
+} as const;
+// The business is not VAT registered for these documents: no VAT is shown or charged.
+export const VAT_NOTE = 'This is not a VAT invoice.';
+// Invoice numbers are derived from the order id: INV-000123 for ORD-000123 (no database change).
+export const INVOICE_PREFIX = 'INV-';
+
 /* ---------------------------- Workshop appointments ---------------------------- */
 // Display only: get_appointment_slots and create_my_appointment enforce the real rules.
 
