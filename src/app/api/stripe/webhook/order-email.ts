@@ -5,9 +5,9 @@ import { SITE_URL } from '@/lib/auth/config';
 import { deliverEmail } from '@/lib/email/mailer';
 import type { SendOnceDeps } from '@/lib/email/send-once';
 import { isEmailAddress } from '@/lib/email/smtp';
-import { confirmationEmail, confirmationTypeFor, refundEmail, type OrderEmailType } from '@/lib/email/templates';
+import { composeOrderEmail } from '@/lib/email/compose';
+import { confirmationTypeFor, type OrderEmailType } from '@/lib/email/templates';
 import { toNumber } from '@/lib/format';
-import { buildOrderDocument } from '@/lib/orders/documents';
 import { toOrder, type MyOrderItem, type OrderRow } from '@/lib/orders/my-order';
 
 // Order email dependencies for the Stripe webhook (Task 55). Part of the webhook module: the
@@ -125,17 +125,18 @@ export function orderEmailDeps(admin: SupabaseClient, log: SendOnceDeps['log']):
       }
 
       const buyer = { firstName: c.FirstName ?? '', lastName: c.LastName ?? '', email: c.Email };
-      const doc = buildOrderDocument(view, items, buyer);
-      const ctx = { firstName: buyer.firstName, siteUrl: SITE_URL };
-      return { to: c.Email, message: type === 'refund_issued' ? refundEmail(doc, ctx) : confirmationEmail(doc, ctx) };
+      const composed = composeOrderEmail(type, view, items, buyer, SITE_URL);
+      if ('error' in composed) return composed;
+      return { to: c.Email, message: composed.message };
     },
 
     deliver: deliverEmail,
 
-    async record(emailId, result) {
+    async record(emailId, result, attempts) {
+      const tries = Math.min(Math.max(Math.trunc(attempts), 1), 10);
       const row = result.ok
-        ? { Status: 'sent', SentAt: new Date().toISOString(), LastError: null }
-        : { Status: 'failed', LastError: result.code.slice(0, 60) };
+        ? { Status: 'sent', SentAt: new Date().toISOString(), LastError: null, Attempts: tries }
+        : { Status: 'failed', LastError: result.code.slice(0, 60), Attempts: tries };
       const { error } = await admin.from('Online_Order_Email').update(row).eq('EmailID', emailId);
       if (error) throw new Error(`email record failed: ${error.code ?? 'unknown'}`);
     },

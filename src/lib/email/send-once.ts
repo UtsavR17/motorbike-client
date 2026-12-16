@@ -2,42 +2,70 @@
 // with injected dependencies, so the protocol is unit tested in Node:
 //   1. Claim: insert (OrderID, EmailType) into Online_Order_Email, ignoring a duplicate.
 //      No row back means another delivery already claimed it: stop, send nothing.
-//   2. Send.
-//   3. Record: Status 'sent' with SentAt, or 'failed' with a short LastError code.
+//   2. Send. One retry, about 2 seconds later, only for a transient failure that provably
+//      happened before any message data was sent (see isRetryableFailure).
+//   3. Record: Status 'sent' with SentAt, or 'failed' with a short LastError code, and the
+//      number of attempts.
 // A crash between 1 and 3 leaves the row 'sending'. Such a row is never resent
 // automatically (nobody gets a duplicate); a 'failed' row is not retried automatically either.
 // The recipient address is used only to send: never stored in the log table, never logged.
 
-import type { EmailFailureCode } from './smtp';
+import { EMAIL_FAILURE_CODES, errorDetail, type EmailErrorDetail, type EmailFailureCode } from './smtp';
 import type { EmailMessage, OrderEmailType } from './templates';
 
-export type DeliveryResult = { ok: true } | { ok: false; code: EmailFailureCode };
+export type DeliveryResult =
+  | { ok: true }
+  | { ok: false; code: EmailFailureCode; retryable?: boolean; detail?: EmailErrorDetail | null };
 
 export interface PreparedEmail {
   to: string;
   message: EmailMessage;
 }
 
+export type PrepareFailure = { error: EmailFailureCode; detail?: EmailErrorDetail | null };
+
+export type LogFields = Record<string, string | number | null>;
+
 export interface SendOnceDeps {
   /** Inserts the claim row; returns its EmailID, or null when the row already exists. */
   claim(orderId: number, type: OrderEmailType): Promise<number | null>;
   /** Loads the order and the recipient and builds the message; a failure code when it cannot. */
-  prepare(orderId: number, type: OrderEmailType): Promise<PreparedEmail | { error: EmailFailureCode }>;
-  /** Sends through SMTP. Never throws: failures come back as a code. */
+  prepare(orderId: number, type: OrderEmailType): Promise<PreparedEmail | PrepareFailure>;
+  /** Sends through SMTP. Never throws: failures come back as a code (and whether a retry is safe). */
   deliver(email: PreparedEmail): Promise<DeliveryResult>;
-  /** Marks the claimed row sent, or failed with a short code. */
-  record(emailId: number, result: DeliveryResult): Promise<void>;
-  /** Ids, email type and reason codes only. */
-  log(level: 'info' | 'error', message: string, fields: Record<string, string | number | null>): void;
+  /** Marks the claimed row sent, or failed with a short code, with the number of attempts. */
+  record(emailId: number, result: DeliveryResult, attempts: number): Promise<void>;
+  /** Ids, email type, reason codes and sanitized error details only. */
+  log(level: 'info' | 'error', message: string, fields: LogFields): void;
+  /** Waits before the retry (injected so tests do not wait). */
+  sleep?(ms: number): Promise<void>;
 }
 
 export type SendOnceOutcome = 'sent' | 'already_claimed' | 'failed' | 'claim_failed';
 
-/** Codes are short and fixed; anything else is stored as smtp_other. */
+export const MAX_SEND_ATTEMPTS = 2;
+export const RETRY_DELAY_MS = 2000;
+
+/** Codes are short and fixed; anything else is stored as unknown. */
 export function failureCode(code: string): EmailFailureCode {
-  const known: EmailFailureCode[] = ['smtp_auth', 'smtp_timeout', 'smtp_other', 'not_configured', 'order_unavailable', 'no_recipient'];
-  return (known as string[]).includes(code) ? (code as EmailFailureCode) : 'smtp_other';
+  return (EMAIL_FAILURE_CODES as readonly string[]).includes(code) ? (code as EmailFailureCode) : 'unknown';
 }
+
+/** The log fields of a failure: never the address, the body or a secret. */
+export function failureFields(code: EmailFailureCode, detail: EmailErrorDetail | null | undefined): LogFields {
+  return {
+    reason: code === 'not_configured' ? 'email_not_configured' : code,
+    error_name: detail?.name ?? null,
+    error_code: detail?.code ?? null,
+    error_original_code: detail?.originalCode ?? null,
+    smtp_response_code: detail?.responseCode ?? null,
+    smtp_command: detail?.command ?? null,
+    timeout_type: detail?.timeoutType ?? null,
+    error_message: detail?.message ?? null,
+  };
+}
+
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export async function sendOrderEmailOnce(
   input: { orderId: number; type: OrderEmailType; eventId: string },
@@ -48,9 +76,13 @@ export async function sendOrderEmailOnce(
   let emailId: number | null;
   try {
     emailId = await deps.claim(input.orderId, input.type);
-  } catch {
+  } catch (err) {
     // Without a claim we cannot guarantee "once", so nothing is sent.
-    deps.log('error', 'Email not sent: the email log could not be claimed', { ...base, reason: 'email_claim_failed' });
+    deps.log('error', 'Email not sent: the email log could not be claimed', {
+      ...base,
+      ...failureFields('unknown', errorDetail(err)),
+      reason: 'email_claim_failed',
+    });
     return 'claim_failed';
   }
   if (emailId === null) {
@@ -58,26 +90,53 @@ export async function sendOrderEmailOnce(
     return 'already_claimed';
   }
 
-  let result: DeliveryResult;
+  let outcome: DeliveryResult | null = null;
+  let attempts = 0;
+  let prepared: PreparedEmail | PrepareFailure | null = null;
   try {
-    const prepared = await deps.prepare(input.orderId, input.type);
-    result = 'error' in prepared ? { ok: false, code: prepared.error } : await deps.deliver(prepared);
-  } catch {
-    result = { ok: false, code: 'smtp_other' };
+    prepared = await deps.prepare(input.orderId, input.type);
+  } catch (err) {
+    outcome = { ok: false, code: 'unknown', detail: errorDetail(err) };
   }
 
+  if (prepared && 'error' in prepared) {
+    outcome = { ok: false, code: failureCode(prepared.error), detail: prepared.detail ?? null };
+  } else if (prepared) {
+    for (;;) {
+      attempts += 1;
+      let sent: DeliveryResult;
+      try {
+        sent = await deps.deliver(prepared);
+      } catch (err) {
+        sent = { ok: false, code: 'unknown', detail: errorDetail(err) };
+      }
+      outcome = sent;
+      if (sent.ok || !sent.retryable || attempts >= MAX_SEND_ATTEMPTS) break;
+      deps.log('error', 'Email attempt failed, retrying once', {
+        ...base,
+        attempt: attempts,
+        ...failureFields(sent.code, sent.detail),
+      });
+      await (deps.sleep ?? realSleep)(RETRY_DELAY_MS);
+    }
+  }
+  const result: DeliveryResult = outcome ?? { ok: false, code: 'unknown', detail: null };
+
   try {
-    await deps.record(emailId, result.ok ? result : { ok: false, code: failureCode(result.code) });
-  } catch {
+    await deps.record(emailId, result.ok ? result : { ...result, code: failureCode(result.code) }, Math.max(attempts, 1));
+  } catch (err) {
     // The row stays 'sending': at most once is kept, the email is simply not marked.
-    deps.log('error', 'Email result not recorded (row left as sending)', { ...base, reason: 'email_record_failed' });
+    deps.log('error', 'Email result not recorded (row left as sending)', {
+      ...base,
+      ...failureFields('unknown', errorDetail(err)),
+      reason: 'email_record_failed',
+    });
   }
 
   if (result.ok) {
-    deps.log('info', 'Email sent', base);
+    deps.log('info', 'Email sent', { ...base, attempt: attempts });
     return 'sent';
   }
-  const reason = result.code === 'not_configured' ? 'email_not_configured' : result.code;
-  deps.log('error', 'Email not sent', { ...base, reason });
+  deps.log('error', 'Email not sent', { ...base, attempt: attempts, ...failureFields(result.code, result.detail) });
   return 'failed';
 }

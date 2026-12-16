@@ -256,15 +256,46 @@ How it works:
   changes an order.
 - **At most once** per order and email type: the webhook first claims a row in
   `Online_Order_Email` (unique order and type), then sends, then records `sent` or `failed`
-  with a short code (`smtp_auth`, `smtp_timeout`, `smtp_other`, `not_configured`,
-  `order_unavailable`, `no_recipient`). A duplicate or retried Stripe event finds the claim
-  and sends nothing. A row left as `sending` (crash between send and record) and a `failed`
-  row are never resent automatically.
+  with the number of attempts and a short code in `LastError`:
+
+  | Code | Meaning |
+  |---|---|
+  | `smtp_dns` | The SMTP host name did not resolve (EDNS, ENOTFOUND, EAI_AGAIN). |
+  | `smtp_timeout` | Timed out or the connection dropped (ETIMEDOUT, ESOCKET, ECONNECTION). |
+  | `smtp_auth` | Login refused (EAUTH, 534, 535): check `SMTP_USER` and the app password. |
+  | `smtp_recipient` | The recipient was rejected (EENVELOPE, 550). |
+  | `smtp_tls` | The TLS handshake failed (ETLS). |
+  | `smtp_rejected` | Another SMTP refusal with a reply code (for example 552 or 554). |
+  | `render_failed` | The email could not be built from the order. |
+  | `not_configured` | `SMTP_USER`, `SMTP_PASSWORD` or `EMAIL_FROM` is missing or invalid. |
+  | `order_unavailable`, `no_recipient` | The order or the customer's address could not be read. |
+  | `unknown` | Anything else; the server log line has the details. |
+
+  (`smtp_other` in older rows is the Task 55 catch-all, now split into the codes above.)
+- **One retry**, 2 seconds later, only for `smtp_dns` and for a `smtp_timeout` that provably
+  happened before any message data was sent (while connecting, greeting, starting TLS,
+  saying EHLO or logging in). A timeout or dropped connection later on might follow an
+  accepted message, so it is never retried. A duplicate or retried Stripe event finds the
+  claim and sends nothing. A row left as `sending` (crash between send and record) and a
+  `failed` row are never resent automatically.
+- The SMTP host is resolved with the operating system's resolver on every send and a new
+  connection is made each time, so a dev server that ran through a network or DNS outage
+  recovers as soon as the network does.
 - Missing SMTP settings are not an error: the row is recorded as `not_configured` and the
   log shows `email_not_configured`.
-- Logs carry the event id, order id, email type and reason code only; never the address,
-  the message or the SMTP settings. The address is read from `Customer.Email` and is not
-  stored in the email log.
+- Each failure writes one server log line (`[order-email] Email not sent {...}`) with the
+  event id, order id, email type, reason code, error name and code, SMTP reply code and
+  command, and at most 200 characters of the error message with email addresses and the
+  SMTP user and password removed. Never the recipient list, the message or the SMTP
+  settings. The address is read from `Customer.Email` and is not stored in the email log.
+
+Check the mail setup without the database or Stripe (development only; refuses to run when
+`NODE_ENV` is production). It renders a confirmation for a fake order, sends it with the
+app's real mailer and prints `SENT` or `FAILED <code>` with the sanitized error:
+
+```bash
+npm run test:email -- you@example.com
+```
 
 Manual test: run `stripe listen` (with `charge.refunded` in the events list), pay with
 `4242 4242 4242 4242`, and check the inbox of the test customer; then run
@@ -353,7 +384,7 @@ src/
     stripe/                   server-only Stripe client (test keys only), the webhook router and
                               charge and refund parsing
     orders/                   order row mapping and the invoice and receipt document model
-    email/                    SMTP settings, email templates, send-once protocol, mailer
+    email/                    SMTP settings and error codes, templates, compose, send-once, mailer
     supabase/admin.ts         service-role client: imported ONLY by the webhook route
     params.ts                 validated URL parameter parsing and canonical URLs
     format.ts, labels.ts      money, ranges and display helpers
@@ -362,6 +393,7 @@ scripts/customer-rls-check.mjs  live RLS check (npm run check:rls)
 scripts/orders-rls-check.mjs    live online-order check (npm run check:orders)
 scripts/appointments-rls-check.mjs  live appointment check (npm run check:appointments)
 scripts/supplier-application-check.mjs  live supplier application check (npm run check:supplier-application)
+scripts/test-order-email.mjs    dev-only mail check, no database (npm run test:email -- <address>)
 tests/                          unit tests (npm test)
 ```
 

@@ -10,7 +10,8 @@ import {
   type WebhookDeps,
 } from '@/lib/stripe/webhook-router';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { sendOrderEmailOnce } from '@/lib/email/send-once';
+import { failureFields, sendOrderEmailOnce } from '@/lib/email/send-once';
+import { errorDetail } from '@/lib/email/smtp';
 import { confirmationTypeOf, orderEmailDeps } from './order-email';
 
 // Stripe webhook: the only place that confirms payment. Node runtime for the Stripe SDK.
@@ -144,10 +145,11 @@ function deps(): WebhookDeps {
           const type = kind === 'refund' ? 'refund_issued' : await confirmationTypeOf(admin, orderId);
           await sendOrderEmailOnce({ orderId, type, eventId }, orderEmailDeps(admin, emailLogLine));
         } catch (err) {
-          emailLogLine('error', `Email task failed (${err instanceof Error ? err.name : 'error'})`, {
+          emailLogLine('error', 'Email task failed', {
             event: eventId,
             order: orderId,
             email: kind,
+            ...failureFields('unknown', errorDetail(err)),
             reason: 'email_task_failed',
           });
         }

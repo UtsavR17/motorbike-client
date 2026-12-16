@@ -4,8 +4,17 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildOrderDocument } from '../src/lib/orders/documents.ts';
-import { failureCode, sendOrderEmailOnce } from '../src/lib/email/send-once.ts';
-import { isEmailAddress, smtpConfigFrom, smtpErrorCode } from '../src/lib/email/smtp.ts';
+import { failureCode, failureFields, MAX_SEND_ATTEMPTS, RETRY_DELAY_MS, sendOrderEmailOnce } from '../src/lib/email/send-once.ts';
+import {
+  classifySmtpError,
+  errorDetail,
+  isEmailAddress,
+  isRetryableFailure,
+  sanitizeErrorText,
+  smtpConfigFrom,
+  smtpErrorCode,
+} from '../src/lib/email/smtp.ts';
+import { composeOrderEmail } from '../src/lib/email/compose.ts';
 import {
   confirmationEmail,
   confirmationTypeFor,
@@ -165,9 +174,9 @@ describe('SMTP settings', () => {
     assert.equal(smtpErrorCode({ responseCode: 535 }), 'smtp_auth');
     assert.equal(smtpErrorCode({ code: 'ETIMEDOUT' }), 'smtp_timeout');
     assert.equal(smtpErrorCode({ code: 'EABORT' }), 'smtp_timeout');
-    assert.equal(smtpErrorCode({ code: 'ECONNECTION' }), 'smtp_other');
-    assert.equal(smtpErrorCode(new Error('boom')), 'smtp_other');
-    assert.equal(failureCode('something else'), 'smtp_other');
+    assert.equal(smtpErrorCode({ code: 'ECONNECTION' }), 'smtp_timeout');
+    assert.equal(smtpErrorCode(new Error('boom')), 'unknown');
+    assert.equal(failureCode('something else'), 'unknown');
     assert.equal(failureCode('not_configured'), 'not_configured');
   });
 
@@ -189,6 +198,8 @@ function emailWorld(over = {}) {
   let nextId = 1;
   const sent = [];
   const logs = [];
+  const recorded = [];
+  const slept = [];
   const deps = {
     async claim(orderId, type) {
       await tick();
@@ -207,7 +218,8 @@ function emailWorld(over = {}) {
       sent.push(email);
       return { ok: true };
     },
-    async record(id, result) {
+    async record(id, result, attempts) {
+      recorded.push({ id, attempts });
       for (const row of rows.values()) {
         if (row.id === id) {
           row.status = result.ok ? 'sent' : 'failed';
@@ -216,9 +228,12 @@ function emailWorld(over = {}) {
       }
     },
     log: (level, message, fields) => logs.push({ level, message, fields }),
+    sleep: async (ms) => {
+      slept.push(ms);
+    },
     ...over,
   };
-  return { deps, rows, sent, logs };
+  return { deps, rows, sent, logs, recorded, slept };
 }
 
 const once = (world, orderId = 42, type = 'order_confirmation', eventId = 'evt_1') =>
@@ -282,10 +297,10 @@ describe('sendOrderEmailOnce', () => {
     }
   });
 
-  test('a thrown error while preparing or sending is recorded as smtp_other', async () => {
+  test('a thrown error while preparing or sending is recorded as unknown', async () => {
     const w = emailWorld({ deliver: async () => { throw new Error('unexpected'); } });
     assert.equal(await once(w), 'failed');
-    assert.equal([...w.rows.values()][0].lastError, 'smtp_other');
+    assert.equal([...w.rows.values()][0].lastError, 'unknown');
   });
 
   test('crash between send and record: the row stays sending and is never resent', async () => {
@@ -564,5 +579,215 @@ describe('webhook and the refund email', () => {
     const w = webhook({ finalize: async () => 'refund_required', recordFullRefund: async () => { throw new Error('db down'); } });
     assert.equal((await w.run(ev('checkout.session.completed', session()))).status, 200);
     assert.equal(w.tasks.length, 0);
+  });
+});
+
+/* --------------------- Task 56: error classes and one retry --------------------- */
+
+describe('SMTP error classification (Task 56)', () => {
+  const cases = [
+    [{ code: 'EDNS', originalCode: 'ENOTFOUND', command: 'CONN' }, 'smtp_dns'],
+    [{ code: 'ENOTFOUND', syscall: 'getaddrinfo' }, 'smtp_dns'],
+    [{ code: 'ESOCKET', originalCode: 'EAI_AGAIN' }, 'smtp_dns'],
+    [{ code: 'ECONNREFUSED', syscall: 'queryA' }, 'smtp_dns'],
+    [{ code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'CONNECT_TIMEOUT' }, 'smtp_timeout'],
+    [{ code: 'ESOCKET', originalCode: 'ECONNRESET' }, 'smtp_timeout'],
+    [{ code: 'ECONNECTION' }, 'smtp_timeout'],
+    [{ code: 'EABORT', name: 'AbortError' }, 'smtp_timeout'],
+    [{ code: 'EAUTH', responseCode: 535, command: 'AUTH PLAIN' }, 'smtp_auth'],
+    [{ responseCode: 534 }, 'smtp_auth'],
+    [{ code: 'EENVELOPE', responseCode: 550, command: 'RCPT TO' }, 'smtp_recipient'],
+    [{ responseCode: 550 }, 'smtp_recipient'],
+    [{ code: 'ETLS', command: 'CONN' }, 'smtp_tls'],
+    [{ code: 'ESOCKET', originalCode: 'ERR_TLS_CERT_ALTNAME_INVALID' }, 'smtp_tls'],
+    [{ code: 'EMESSAGE', responseCode: 552, command: 'DATA' }, 'smtp_rejected'],
+    [{ code: 'EPROTOCOL', responseCode: 421 }, 'smtp_rejected'],
+    [{ code: 'ECONFIG' }, 'unknown'],
+    [new TypeError('x is not a function'), 'unknown'],
+    ['a string', 'unknown'],
+    [null, 'unknown'],
+  ];
+  for (const [err, code] of cases) {
+    test(`${JSON.stringify(err)} is ${code}`, () => {
+      const e = err && typeof err === 'object' && !(err instanceof Error) ? Object.assign(new Error('failed'), err) : err;
+      assert.equal(classifySmtpError(e), code);
+      assert.equal(classifySmtpError(errorDetail(e)), code);
+    });
+  }
+
+  test('the detail keeps codes and stage but no secret, address or control character', () => {
+    const err = Object.assign(new Error("Can't send mail: 550 5.1.1 <buyer@example.test> rejected; pass hunter2secret\r\nX: y"), {
+      code: 'EENVELOPE',
+      responseCode: 550,
+      command: 'RCPT TO',
+    });
+    const d = errorDetail(err, ['hunter2secret', 'shop@gmail.com']);
+    assert.equal(d.code, 'EENVELOPE');
+    assert.equal(d.responseCode, 550);
+    assert.equal(d.command, 'RCPT TO');
+    assert.ok(!d.message.includes('buyer@example.test'));
+    assert.ok(!d.message.includes('hunter2secret'));
+    assert.ok(d.message.includes('[address]') && d.message.includes('[redacted]'));
+    assert.ok(!/[\r\n]/.test(d.message));
+  });
+
+  test('the message is capped at 200 characters; the cause code is kept', () => {
+    assert.equal(sanitizeErrorText('x'.repeat(500)).length, 200);
+    const d = errorDetail(Object.assign(new Error('wrapped'), { cause: { code: 'ENOTFOUND' } }));
+    assert.equal(d.originalCode, 'ENOTFOUND');
+    assert.equal(classifySmtpError(d), 'smtp_dns');
+  });
+
+  test('a rendering error is render_failed, never an SMTP code', () => {
+    const r = composeOrderEmail('order_confirmation', null, [], { firstName: 'A', lastName: 'B', email: 'a@example.test' }, SITE);
+    assert.equal(r.error, 'render_failed');
+    assert.equal(r.detail.name, 'TypeError');
+    const ok = composeOrderEmail('order_confirmation', order(), ITEMS, BUYER, SITE);
+    assert.equal(ok.message.subject, 'Order ORD-000091 confirmed: invoice and receipt');
+  });
+
+  test('missing settings stay not_configured', () => {
+    assert.equal(smtpConfigFrom({}), null);
+    assert.equal(failureCode('not_configured'), 'not_configured');
+    assert.equal(failureFields('not_configured', null).reason, 'email_not_configured');
+  });
+});
+
+describe('retry rule (Task 56)', () => {
+  const d = (over) => errorDetail(Object.assign(new Error('failed'), over));
+
+  test('dns failures are retried', () => {
+    assert.equal(isRetryableFailure('smtp_dns', d({ code: 'EDNS' })), true);
+    assert.equal(isRetryableFailure('smtp_dns', null), true);
+  });
+
+  test('timeouts before any message data are retried', () => {
+    for (const timeoutType of ['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT']) {
+      assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ETIMEDOUT', command: 'CONN', timeoutType })), true, timeoutType);
+    }
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ESOCKET', originalCode: 'ECONNREFUSED', command: 'CONN' })), true);
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ESOCKET', syscall: 'connect' })), true);
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ECONNECTION', command: 'EHLO' })), true);
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ECONNECTION', command: 'AUTH PLAIN' })), true);
+  });
+
+  test('a failure that may follow an accepted message is never retried', () => {
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'SOCKET_TIMEOUT' })), false);
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ESOCKET', originalCode: 'ECONNRESET', command: 'CONN' })), false);
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'ECONNECTION', command: 'DATA' })), false);
+    assert.equal(isRetryableFailure('smtp_timeout', d({ code: 'EABORT', name: 'AbortError' })), false);
+    assert.equal(isRetryableFailure('smtp_timeout', null), false);
+  });
+
+  test('permanent and unknown failures are never retried', () => {
+    for (const code of ['smtp_auth', 'smtp_recipient', 'smtp_tls', 'smtp_rejected', 'render_failed', 'not_configured', 'unknown']) {
+      assert.equal(isRetryableFailure(code, d({ command: 'EHLO', timeoutType: 'CONNECT_TIMEOUT' })), false, code);
+    }
+  });
+});
+
+describe('sendOrderEmailOnce with one retry (Task 56)', () => {
+  const transient = { ok: false, code: 'smtp_dns', retryable: true, detail: errorDetail(Object.assign(new Error('lookup failed'), { code: 'EDNS' })) };
+
+  function flaky(results) {
+    let i = 0;
+    return async (email) => {
+      const r = results[Math.min(i, results.length - 1)];
+      i += 1;
+      return typeof r === 'function' ? r(email) : r;
+    };
+  }
+
+  test('a transient failure then success: sent once after one 2 second wait, 2 attempts recorded', async () => {
+    let w;
+    w = emailWorld({ deliver: flaky([transient, (email) => (w.sent.push(email), { ok: true })]) });
+    assert.equal(await once(w), 'sent');
+    assert.equal(w.sent.length, 1);
+    assert.deepEqual(w.slept, [RETRY_DELAY_MS]);
+    assert.equal(RETRY_DELAY_MS, 2000);
+    assert.deepEqual(w.recorded, [{ id: 1, attempts: 2 }]);
+    assert.equal([...w.rows.values()][0].status, 'sent');
+  });
+
+  test('two transient failures: failed after exactly two attempts, no third', async () => {
+    let calls = 0;
+    const w = emailWorld({ deliver: async () => (calls++, transient) });
+    assert.equal(await once(w), 'failed');
+    assert.equal(calls, MAX_SEND_ATTEMPTS);
+    assert.equal(MAX_SEND_ATTEMPTS, 2);
+    assert.deepEqual(w.recorded, [{ id: 1, attempts: 2 }]);
+    assert.equal([...w.rows.values()][0].lastError, 'smtp_dns');
+  });
+
+  test('a non-retryable failure is tried once, without waiting', async () => {
+    let calls = 0;
+    const w = emailWorld({ deliver: async () => (calls++, { ok: false, code: 'smtp_timeout', retryable: false, detail: null }) });
+    assert.equal(await once(w), 'failed');
+    assert.equal(calls, 1);
+    assert.deepEqual(w.slept, []);
+    assert.deepEqual(w.recorded, [{ id: 1, attempts: 1 }]);
+  });
+
+  test('a failure without the retryable flag is not retried', async () => {
+    let calls = 0;
+    const w = emailWorld({ deliver: async () => (calls++, { ok: false, code: 'smtp_dns' }) });
+    await once(w);
+    assert.equal(calls, 1);
+  });
+
+  test('concurrent deliveries with a retry still send one email', async () => {
+    let first = true;
+    const w = emailWorld({
+      deliver: async (email) => {
+        await tick();
+        if (first) {
+          first = false;
+          return transient;
+        }
+        w.sent.push(email);
+        return { ok: true };
+      },
+    });
+    const results = await Promise.all([once(w), once(w, 42, 'order_confirmation', 'evt_2')]);
+    assert.deepEqual(results.sort(), ['already_claimed', 'sent']);
+    assert.equal(w.sent.length, 1);
+  });
+
+  test('one log line per failure with the details, never the address, body or secret', async () => {
+    const detail = errorDetail(
+      Object.assign(new Error('Invalid login: 535 5.7.8 for shop@gmail.com with hunter2secret'), { code: 'EAUTH', responseCode: 535, command: 'AUTH PLAIN' }),
+      ['hunter2secret'],
+    );
+    const w = emailWorld({ deliver: async () => ({ ok: false, code: 'smtp_auth', retryable: false, detail }) });
+    await once(w);
+    const failures = w.logs.filter((l) => l.level === 'error');
+    assert.equal(failures.length, 1);
+    const f = failures[0].fields;
+    assert.equal(f.order, 42);
+    assert.equal(f.email, 'order_confirmation');
+    assert.equal(f.reason, 'smtp_auth');
+    assert.equal(f.error_name, 'Error');
+    assert.equal(f.error_code, 'EAUTH');
+    assert.equal(f.smtp_response_code, 535);
+    assert.equal(f.smtp_command, 'AUTH PLAIN');
+    assert.ok(f.error_message.startsWith('Invalid login: 535'));
+    const text = JSON.stringify(w.logs);
+    for (const secret of ['buyer@example.test', 'shop@gmail.com', 'hunter2secret', 'secret body']) assert.ok(!text.includes(secret), secret);
+  });
+
+  test('a retried failure logs the attempt that failed and the final result', async () => {
+    const w = emailWorld({ deliver: async () => transient });
+    await once(w);
+    const failures = w.logs.filter((l) => l.level === 'error');
+    assert.deepEqual(failures.map((l) => l.fields.attempt), [1, 2]);
+    assert.ok(failures.every((l) => l.fields.reason === 'smtp_dns' && l.fields.error_code === 'EDNS'));
+  });
+
+  test('a render failure is recorded as render_failed with its detail logged', async () => {
+    const w = emailWorld({ prepare: async () => ({ error: 'render_failed', detail: errorDetail(new TypeError('bad date')) }) });
+    assert.equal(await once(w), 'failed');
+    assert.equal([...w.rows.values()][0].lastError, 'render_failed');
+    assert.equal(w.sent.length, 0);
+    assert.equal(w.logs.at(-1).fields.error_name, 'TypeError');
   });
 });
