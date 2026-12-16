@@ -141,7 +141,7 @@ function deps(): WebhookDeps {
       // Runs after the response is sent; the status code never depends on it.
       after(async () => {
         try {
-          const type = await confirmationTypeOf(admin, orderId);
+          const type = kind === 'refund' ? 'refund_issued' : await confirmationTypeOf(admin, orderId);
           await sendOrderEmailOnce({ orderId, type, eventId }, orderEmailDeps(admin, emailLogLine));
         } catch (err) {
           emailLogLine('error', `Email task failed (${err instanceof Error ? err.name : 'error'})`, {

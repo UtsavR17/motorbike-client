@@ -224,6 +224,12 @@ with the order summary, the fulfilment details and links to the invoice page, th
 page and the Stripe receipt (when stored). Stripe sends no receipt emails in test mode, and
 the app never sets `receipt_email`, so this is the only receipt email in live mode too.
 
+A second email, "Refund for order ORD-000091" (or "Refund of your deposit for ..."), is sent
+**once per order** when a refund is first recorded: a refund from the Stripe Dashboard
+(`charge.refunded`), or the automatic full refund when an item sold out or the motorcycle
+was no longer available while the customer was paying. Later partial refunds of the same
+order update the order page and the invoice but send no further email.
+
 Setup (Gmail):
 
 1. Use a Gmail account for the shop. Turn on **2-Step Verification** (Google Account >

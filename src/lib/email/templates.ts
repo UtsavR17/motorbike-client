@@ -239,3 +239,61 @@ export function confirmationEmail(doc: OrderDocument, ctx: EmailContext): EmailM
   ].join('\n');
   return { subject, html, text };
 }
+
+/* ---------------------------------- Refund --------------------------------- */
+
+/**
+ * "Refund issued", sent once per order when a refund is first recorded: a refund from the
+ * Stripe Dashboard (charge.refunded) or the automatic full refund of an order that could not
+ * be paid (an item sold out, or the motorcycle was reserved by someone else).
+ */
+export function refundEmail(doc: OrderDocument, ctx: EmailContext): EmailMessage {
+  const links = orderLinks(doc, ctx.siteUrl);
+  const name = plain(ctx.firstName) || 'there';
+  const reservation = doc.kind === 'reservation';
+  const payment = reservation ? 'deposit' : 'payment';
+  const amount = formatAmount(doc.refundedAmount);
+  const full = Math.round(doc.refundedAmount * 100) >= Math.round(doc.total * 100);
+  const subject = headerText(reservation ? `Refund of your deposit for ${doc.orderRef}` : `Refund for order ${doc.orderRef}`);
+
+  const reasonText = doc.paid
+    ? `We have refunded ${amount}${full ? `, your full ${payment},` : ` of your ${payment}`} for ${doc.orderRef}${doc.refundedOn ? ` on ${doc.refundedOn}` : ''}.`
+    : reservation
+      ? `This motorcycle was no longer available when your payment completed, so we cancelled reservation ${doc.orderRef} and refunded your deposit in full: ${amount}.`
+      : `One of the items sold out before your payment completed, so we cancelled order ${doc.orderRef} and refunded your payment in full: ${amount}.`;
+  const timing = 'A refund appears on your card within a few working days, depending on your bank.';
+
+  const buttons =
+    `<p style="margin:16px 0 4px;">${button(links.order, reservation ? 'View reservation' : 'View order', true)}` +
+    (doc.paid ? button(links.receipt, 'View receipt') : '') +
+    '</p>' +
+    (links.stripeReceipt
+      ? `<p style="margin:8px 0 0;${FONT}font-size:13px;color:${MUTED};">The <a href="${escapeHtml(links.stripeReceipt)}" style="color:${NAVY};">Stripe receipt</a> also shows the refund (this link expires after 30 days).</p>`
+      : '');
+  const intro = `Hello ${escapeHtml(name)}, ${escapeHtml(reasonText)}`;
+  const html = layout(
+    full ? 'Your refund has been issued' : 'A partial refund has been issued',
+    intro,
+    infoBox('Refund', [`${doc.refundLine ?? `Refunded ${amount}`}`, `Order reference: ${doc.orderRef}`, `Original ${payment}: ${formatAmount(doc.total)}`]) +
+      `<p style="margin:12px 0;${FONT}font-size:14px;line-height:1.5;">${escapeHtml(timing)}</p>` +
+      buttons,
+    doc,
+  );
+  const text = [
+    `Hello ${name},`,
+    '',
+    plain(reasonText),
+    timing,
+    '',
+    plain(doc.refundLine ?? `Refunded ${amount}`),
+    `Order reference: ${doc.orderRef}`,
+    `Original ${payment}: ${formatAmount(doc.total)}`,
+    '',
+    `${reservation ? 'Reservation' : 'Order'}: ${links.order}`,
+    ...(doc.paid ? [`Receipt: ${links.receipt}`] : []),
+    ...(links.stripeReceipt ? [`Stripe receipt (link expires after 30 days): ${links.stripeReceipt}`] : []),
+    '',
+    ...sellerLines(doc),
+  ].join('\n');
+  return { subject, html, text };
+}

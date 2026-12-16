@@ -76,7 +76,7 @@ export interface WebhookDeps {
    * not throw or wait: the email can never change the webhook's status code. Sending at most
    * once per order and email type is enforced by the email log (lib/email/send-once.ts).
    */
-  scheduleOrderEmail(orderId: number, kind: 'confirmation', eventId: string): void;
+  scheduleOrderEmail(orderId: number, kind: 'confirmation' | 'refund', eventId: string): void;
   /** Charge currency in use (for example "mur"). */
   currency: string;
   /** Logs ids, types and reason codes only, never bodies, keys or card data. */
@@ -210,6 +210,8 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
     await deps.refund(paymentIntent, orderId);
     try {
       await deps.recordFullRefund(orderId, eventTime(event));
+      // "Item sold out, full refund" email (once per order), only for a recorded refund.
+      queueEmail(deps, orderId, 'refund', event, base);
     } catch (err) {
       deps.log('error', `Refund issued but not recorded on the order (${errorName(err)})`, { ...base, reason: 'refund_record_failed' });
     }
@@ -228,11 +230,7 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
   }
   // Confirmation email, after the response. A duplicate event reaches here too; the email log
   // makes sure the customer still gets only one.
-  try {
-    deps.scheduleOrderEmail(orderId, 'confirmation', event.id);
-  } catch (err) {
-    deps.log('error', `Confirmation email not queued (${errorName(err)})`, { ...base, reason: 'email_schedule_failed' });
-  }
+  queueEmail(deps, orderId, 'confirmation', event, base);
   deps.log('info', result === 'paid' ? 'Order paid' : 'Order already paid (duplicate event)', base);
   return { status: 200, outcome: result === 'paid' ? 'finalized' : 'already_paid' };
 }
@@ -240,6 +238,24 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
 /** Error class name only: messages can carry ids or provider text, so they are not logged. */
 function errorName(err: unknown): string {
   return err instanceof Error ? err.name : 'error';
+}
+
+/** Queues an order email; a failure to queue is logged and never changes the response. */
+function queueEmail(
+  deps: WebhookDeps,
+  orderId: number,
+  kind: 'confirmation' | 'refund',
+  event: EventLike,
+  base: Record<string, string | number | null>,
+): void {
+  try {
+    deps.scheduleOrderEmail(orderId, kind, event.id);
+  } catch (err) {
+    deps.log('error', `${kind === 'refund' ? 'Refund' : 'Confirmation'} email not queued (${errorName(err)})`, {
+      ...base,
+      reason: 'email_schedule_failed',
+    });
+  }
 }
 
 /** When the event happened (ISO), falling back to now. */
@@ -281,6 +297,8 @@ async function recordRefund(event: EventLike, charge: RefundedChargeLike, deps: 
     ...base,
     order: order.orderId,
   });
+  // One "refund issued" email per order, on the first recorded refund.
+  if (change.first) queueEmail(deps, order.orderId, 'refund', event, { ...base, order: order.orderId });
   return { status: 200, outcome: 'refund_recorded' };
 }
 

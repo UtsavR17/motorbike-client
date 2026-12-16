@@ -5,7 +5,7 @@ import { SITE_URL } from '@/lib/auth/config';
 import { deliverEmail } from '@/lib/email/mailer';
 import type { SendOnceDeps } from '@/lib/email/send-once';
 import { isEmailAddress } from '@/lib/email/smtp';
-import { confirmationEmail, confirmationTypeFor, type OrderEmailType } from '@/lib/email/templates';
+import { confirmationEmail, confirmationTypeFor, refundEmail, type OrderEmailType } from '@/lib/email/templates';
 import { toNumber } from '@/lib/format';
 import { buildOrderDocument } from '@/lib/orders/documents';
 import { toOrder, type MyOrderItem, type OrderRow } from '@/lib/orders/my-order';
@@ -92,13 +92,14 @@ export function orderEmailDeps(admin: SupabaseClient, log: SendOnceDeps['log']):
       return rows.length > 0 ? rows[0].EmailID : null;
     },
 
-    async prepare(orderId) {
+    async prepare(orderId, type) {
       const order = await admin.from('Online_Order').select(ORDER_COLUMNS).eq('OrderID', orderId).maybeSingle();
       if (order.error || !order.data) return { error: 'order_unavailable' };
       const row = order.data as unknown as OnlineOrderRow;
       const view = toOrder(asViewRow(row));
-      // A confirmation only ever describes a paid order (paid_at is set by finalize_online_order).
-      if (!view.paidAt) return { error: 'order_unavailable' };
+      // A confirmation only ever describes a paid order (paid_at is set by finalize_online_order);
+      // a refund email only a refund the webhook has recorded.
+      if (type === 'refund_issued' ? !(view.refundedAmount > 0) : !view.paidAt) return { error: 'order_unavailable' };
       if (!row.Customer_CustomerID) return { error: 'no_recipient' };
 
       const customer = await admin
@@ -126,7 +127,7 @@ export function orderEmailDeps(admin: SupabaseClient, log: SendOnceDeps['log']):
       const buyer = { firstName: c.FirstName ?? '', lastName: c.LastName ?? '', email: c.Email };
       const doc = buildOrderDocument(view, items, buyer);
       const ctx = { firstName: buyer.firstName, siteUrl: SITE_URL };
-      return { to: c.Email, message: confirmationEmail(doc, ctx) };
+      return { to: c.Email, message: type === 'refund_issued' ? refundEmail(doc, ctx) : confirmationEmail(doc, ctx) };
     },
 
     deliver: deliverEmail,

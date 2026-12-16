@@ -10,6 +10,7 @@ import {
   confirmationEmail,
   confirmationTypeFor,
   escapeHtml,
+  refundEmail,
   headerText,
   orderLinks,
   siteOrigin,
@@ -339,7 +340,8 @@ function webhook(over = {}, emailOver = {}) {
     saveRefund: async () => {},
     scheduleOrderEmail(orderId, kind, eventId) {
       // after(): runs once the response is sent.
-      tasks.push(sendOrderEmailOnce({ orderId, type: 'order_confirmation', eventId }, world.deps));
+      const type = kind === 'refund' ? 'refund_issued' : 'order_confirmation';
+      tasks.push(sendOrderEmailOnce({ orderId, type, eventId }, world.deps));
     },
     log: () => {},
     ...over,
@@ -435,6 +437,132 @@ describe('webhook and the confirmation email', () => {
     const w = webhook({ finalize: async () => 'refund_required' });
     assert.deepEqual(await w.run(ev('checkout.session.completed', session())), { status: 200, outcome: 'refunded' });
     await w.drain();
-    assert.equal(w.world.sent.filter((e) => e.message.subject.includes('confirmed')).length, 0);
+    assert.ok(![...w.world.rows.keys()].some((k) => k.endsWith(':order_confirmation')));
+  });
+});
+
+/* ------------------------------ phase 5: refund ----------------------------- */
+
+describe('refund email content', () => {
+  const ctx = { firstName: 'Ada', siteUrl: SITE };
+
+  test('full refund of a paid order', () => {
+    const e = refundEmail(doc({ refundedAmount: 602.5, refundedAt: '2026-12-18T09:00:00Z', status: 'Cancelled' }), ctx);
+    assert.equal(e.subject, 'Refund for order ORD-000091');
+    for (const s of ['Rs. 602.50', 'your full payment', '18 Dec 2026', 'within a few working days', 'href="http://localhost:3000/account/orders/91"', 'href="http://localhost:3000/account/orders/91/receipt"']) {
+      assert.ok(e.html.includes(s), s);
+    }
+    assert.ok(e.text.includes('Refunded Rs. 602.50 on 18 Dec 2026'));
+  });
+
+  test('partial refund', () => {
+    const e = refundEmail(doc({ refundedAmount: 100, refundedAt: '2026-12-18T09:00:00Z' }), ctx);
+    assert.ok(e.html.includes('A partial refund has been issued'));
+    assert.ok(e.text.includes('We have refunded Rs. 100.00 of your payment for ORD-000091 on 18 Dec 2026.'));
+    assert.ok(e.text.includes('Partially refunded Rs. 100.00'));
+  });
+
+  test('automatic refund when an item sold out (never paid): no receipt link', () => {
+    const e = refundEmail(doc({ status: 'Cancelled', paidAt: null, refundedAmount: 602.5, refundedAt: '2026-12-16T10:05:00Z', receiptUrl: null }), ctx);
+    assert.ok(e.text.includes('One of the items sold out before your payment completed'));
+    assert.ok(e.text.includes('refunded your payment in full: Rs. 602.50'));
+    assert.ok(!e.html.includes('/receipt"'));
+    assert.ok(!e.text.includes('Receipt:'));
+  });
+
+  test('reservation deposit refund', () => {
+    const r = buildOrderDocument(
+      order({ orderType: 'Reservation', fulfilment: 'Pickup', total: 18500, bikePrice: 185000, bikeDescription: 'Honda CB500F', reservedUntil: '2026-12-23', status: 'Cancelled', paidAt: null, refundedAmount: 18500 }),
+      [],
+      BUYER,
+    );
+    const e = refundEmail(r, ctx);
+    assert.equal(e.subject, 'Refund of your deposit for ORD-000091');
+    assert.ok(e.text.includes('This motorcycle was no longer available when your payment completed'));
+    assert.ok(e.html.includes('View reservation'));
+  });
+
+  test('escaped, header safe and dash free', () => {
+    const e = refundEmail(doc({ refundedAmount: 602.5 }), { firstName: '<b>x</b>\r\nBcc: y@z.t', siteUrl: SITE });
+    assert.ok(!e.html.includes('<b>x</b>'));
+    assert.ok(!/[\r\n]/.test(e.subject));
+    assert.ok(!/[\u2013\u2014]/.test(e.html + e.text + e.subject));
+  });
+});
+
+describe('webhook and the refund email', () => {
+  const refunded = (amountRefunded, id = 'evt_r1') =>
+    ev('charge.refunded', { id: 'ch_1', object: 'charge', payment_intent: 'pi_1', amount: 60250, amount_refunded: amountRefunded, currency: 'mur' }, id);
+
+  function refundWebhook(emailOver = {}) {
+    const stored = { refundedAmount: 0, refundedAt: null };
+    const w = webhook(
+      {
+        findOrderByPaymentIntent: async () => ({ orderId: 42, totalAmount: 602.5, refundedAmount: stored.refundedAmount, refundedAt: stored.refundedAt }),
+        saveRefund: async (orderId, pi, amount, at) => {
+          if (amount > stored.refundedAmount) stored.refundedAmount = amount;
+          if (at && !stored.refundedAt) stored.refundedAt = at;
+        },
+      },
+      emailOver,
+    );
+    return { ...w, stored };
+  }
+
+  test('the first recorded refund queues one refund email', async () => {
+    const w = refundWebhook();
+    assert.deepEqual(await w.run(refunded(10000)), { status: 200, outcome: 'refund_recorded' });
+    await w.drain();
+    assert.equal(w.world.sent.length, 1);
+    assert.ok([...w.world.rows.keys()].includes('42:refund_issued'));
+  });
+
+  test('a later, larger refund and a resent event send no second refund email', async () => {
+    const w = refundWebhook();
+    await w.run(refunded(10000));
+    await w.run(refunded(60250, 'evt_r2'));
+    await w.run(refunded(60250, 'evt_r2'));
+    await w.drain();
+    assert.equal(w.world.sent.length, 1);
+  });
+
+  test('a refund of an unknown order sends nothing', async () => {
+    const w = webhook();
+    assert.equal((await w.run(refunded(60250))).outcome, 'ignored_no_order');
+    assert.equal(w.tasks.length, 0);
+  });
+
+  test('a failed refund save (500) queues nothing; the retry sends once', async () => {
+    let fail = true;
+    const stored = { refundedAmount: 0 };
+    const w = webhook({
+      findOrderByPaymentIntent: async () => ({ orderId: 42, totalAmount: 602.5, refundedAmount: stored.refundedAmount, refundedAt: null }),
+      saveRefund: async (orderId, pi, amount) => {
+        if (fail) {
+          fail = false;
+          throw new Error('db down');
+        }
+        stored.refundedAmount = amount;
+      },
+    });
+    assert.equal((await w.run(refunded(60250))).status, 500);
+    assert.equal(w.tasks.length, 0);
+    assert.equal((await w.run(refunded(60250))).status, 200);
+    await w.drain();
+    assert.equal(w.world.sent.length, 1);
+  });
+
+  test('oversell: the automatic full refund queues the refund email, not a confirmation', async () => {
+    const w = webhook({ finalize: async () => 'refund_required' });
+    assert.deepEqual(await w.run(ev('checkout.session.completed', session())), { status: 200, outcome: 'refunded' });
+    await w.drain();
+    assert.deepEqual([...w.world.rows.keys()], ['42:refund_issued']);
+    assert.equal(w.world.sent.length, 1);
+  });
+
+  test('oversell: no refund email when the refund could not be recorded', async () => {
+    const w = webhook({ finalize: async () => 'refund_required', recordFullRefund: async () => { throw new Error('db down'); } });
+    assert.equal((await w.run(ev('checkout.session.completed', session()))).status, 200);
+    assert.equal(w.tasks.length, 0);
   });
 });
