@@ -16,12 +16,12 @@ export const PARTNER_LINKS = {
 } as const;
 
 /**
- * The footer's Partnership column: the landing page (orange, primary) and the supplier
- * application. Both are internal links. "Become a supplier" appears only here.
+ * The footer's Partnership column: one internal link to the landing page. The supplier
+ * application (/become-a-supplier) is reached from there through "Join as a Supplier", so
+ * the footer does not link to it separately.
  */
 export const PARTNERSHIP_FOOTER_LINKS = [
   { href: PARTNERS_PATH, label: `Partner with ${SHOP_NAME}`, primary: true },
-  { href: SUPPLIER_APPLICATION_PATH, label: 'Become a supplier', primary: false },
 ] as const;
 
 /** An absolute http(s) URL: another site or app, such as the Supplier Portal. */

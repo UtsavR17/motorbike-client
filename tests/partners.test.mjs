@@ -136,15 +136,16 @@ describe('partnership page copy', () => {
 describe('footer Partnership column', () => {
   const footer = read('src/components/layout/SiteFooter.tsx');
 
-  test('"Partner with Bike World" (orange) goes to the landing page; "Become a supplier" to the application', () => {
-    assert.deepEqual(PARTNERSHIP_FOOTER_LINKS, [
-      { href: '/partners', label: 'Partner with Bike World', primary: true },
-      { href: '/become-a-supplier', label: 'Become a supplier', primary: false },
-    ]);
-    assert.equal(PARTNERSHIP_FOOTER_LINKS[1].href, PARTNER_LINKS.apply);
+  test('the only Partnership link is "Partner with Bike World" (orange) to the landing page', () => {
+    assert.deepEqual(PARTNERSHIP_FOOTER_LINKS, [{ href: '/partners', label: 'Partner with Bike World', primary: true }]);
   });
 
-  test('the footer renders these links as internal links, the first in orange', () => {
+  test('the supplier application is reached through the landing page, not a second footer link', () => {
+    assert.ok(!PARTNERSHIP_FOOTER_LINKS.some((l) => l.href === PARTNER_LINKS.apply));
+    assert.equal(PARTNER_LINKS.apply, '/become-a-supplier');
+  });
+
+  test('the footer renders these links as internal links, in orange', () => {
     assert.match(footer, /PARTNERSHIP_FOOTER_LINKS\.map/);
     assert.match(footer, /<Link\s+href=\{link\.href\}/);
     assert.match(footer, /link\.primary \? 'font-semibold text-accent/);

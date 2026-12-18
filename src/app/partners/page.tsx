@@ -61,12 +61,12 @@ function HeroVisual() {
       {image.src ? (
         <Photo image={image} sizes="(min-width: 1024px) 45vw, 100vw" preload />
       ) : (
-        <div aria-hidden="true" className="flex h-full flex-col justify-between bg-linear-to-br from-ink-soft via-ink to-ink p-8">
+        <div aria-hidden="true" className="flex h-full flex-col bg-linear-to-br from-ink-soft via-ink to-ink p-8">
           <div className="flex items-center gap-3">
             <Handshake className="h-8 w-8 text-accent" />
             <span className="text-sm font-semibold uppercase tracking-wider text-white/80">Supplier network</span>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="my-auto grid grid-cols-3 gap-4">
             {PARTNER_PAGE.supply.map(({ key, title }) => {
               const Icon = SUPPLY_ICONS[key];
               return (
@@ -79,7 +79,6 @@ function HeroVisual() {
               );
             })}
           </div>
-          <div className="h-1.5 w-24 rounded-full bg-accent" />
         </div>
       )}
     </div>
