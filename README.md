@@ -1,4 +1,4 @@
-# Moto Hub: Client Side (customer storefront)
+# Bike World: Client Side (customer storefront)
 
 Customer-facing web app for the Motorbike Sales and Servicing Management System.
 It reads the same Supabase database as the Flask Admin Panel and the Supplier Portal,
