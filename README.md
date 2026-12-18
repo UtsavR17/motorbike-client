@@ -309,6 +309,93 @@ Three different documents:
 | Invoice (`INV-...`) | This app | The dealership's sales document for the order (deposit invoice for a reservation). |
 | Confirmation email | This app | "Order confirmed" with the summary and links to the invoice, our receipt page and the Stripe receipt. |
 
+## Deploying to Vercel
+
+The shop deploys to Vercel as a standard Next.js project. It keeps the same Supabase project
+and Stripe **test mode** (live keys are refused).
+
+**Build settings**
+
+- Framework preset: Next.js (detected). Install command `npm install`, build command
+  `npm run build` (`next build`), root directory: the repository root. No `vercel.json`.
+- Node.js version: **24.x** (Project Settings > Build and Deployment > Node.js Version).
+  Local development and the tests use Node 24, and Next.js 16 needs 20.9 or newer. New Vercel
+  projects default to a newer major, so pick 24.x explicitly.
+- Fluid compute: keep it on (the Vercel default). The Stripe webhook sets `maxDuration = 120`
+  seconds, and the order email sent with `after()` shares that limit.
+
+**Environment variables** (Project Settings > Environment Variables, environment
+Production). Values are never committed; `.env.example` lists the same names.
+
+| Name | Scope | Required | Production value |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Public | Yes | Same as local |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public | Yes | Same as local |
+| `NEXT_PUBLIC_SITE_URL` | Public | Yes | **Different**: `https://<vercel-domain>` (no trailing slash) |
+| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` | Public | No | `true` only once Google sign-in is set up |
+| `NEXT_PUBLIC_SUPPLIER_PORTAL_URL` | Public | Yes | **Different**: the hosted Flask Supplier Portal login URL |
+| `STRIPE_SECRET_KEY` | Server | Yes | **Check**: a Stripe **test** key (`sk_test_...`) of the same Stripe account |
+| `STRIPE_WEBHOOK_SECRET` | Server | Yes | **Different**: the Dashboard endpoint's signing secret (step 4) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server | Yes | Same as local |
+| `STRIPE_CURRENCY` | Server | No | `mur` (default) |
+| `STRIPE_MUR_PER_USD` | Server | No | Only with `STRIPE_CURRENCY=usd` (default 46) |
+| `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Server | Yes, for order emails | Same as local |
+| `SMTP_HOST`, `SMTP_PORT` | Server | No | Defaults `smtp.gmail.com` and `465` |
+| `TEST_EMAIL`, `TEST_PASSWORD`, `OTHER_CUSTOMER_ID`, `OTHER_BIKE_ID`, `ALLOW_CREATE_APPLICATION` | Local scripts | No | Never set on Vercel |
+
+- `NEXT_PUBLIC_` values are public and are baked into the build, so add them **before** the
+  first build. After changing **any** variable, redeploy (Deployments > the latest > Redeploy):
+  a running deployment keeps the values it was built with.
+- Mark the server-only secrets as Sensitive. Never prefix them with `NEXT_PUBLIC_`.
+- Test on the production deployment. Preview deployments are behind Vercel Authentication by
+  default (Stripe cannot reach their webhook) and would need their own `NEXT_PUBLIC_SITE_URL`.
+
+**Known limits on Vercel**
+
+- A function accepts a request body of at most 4.5 MB (larger requests get
+  `413 FUNCTION_PAYLOAD_TOO_LARGE`). The supplier application allows a 5 MB BRN document, so
+  on Vercel keep that file under about 4 MB.
+- Order emails go out through Gmail SMTP (port 465) from the Vercel function. Confirm with the
+  smoke test below; a failure is recorded in `Online_Order_Email.LastError` and in the
+  function log line `[order-email] Email not sent`.
+
+**After the first deploy**
+
+1. Set `NEXT_PUBLIC_SITE_URL` to the final Vercel URL (`https://<vercel-domain>`), then
+   redeploy.
+2. **Supabase** > Authentication > URL Configuration: Site URL `https://<vercel-domain>`;
+   add `https://<vercel-domain>/**` to Redirect URLs (keep `http://localhost:3000/**` for
+   local development). The app sends users back to `https://<vercel-domain>/auth/callback`
+   (with `?next=...` after Google sign-in, hence the `**` wildcard) and to
+   `https://<vercel-domain>/reset-password`.
+3. **Google Cloud** > Google Auth Platform > Clients > the Web client: the Authorised redirect
+   URI stays `https://<project-ref>.supabase.co/auth/v1/callback` (Google returns to Supabase,
+   which then redirects to the app's `/auth/callback` allowed in step 2). Add
+   `https://<vercel-domain>` to Authorised JavaScript origins. While the app is in Testing,
+   add every demo Google account as a test user.
+4. **Stripe** Dashboard (test mode) > Developers > Webhooks > Add endpoint
+   `https://<vercel-domain>/api/stripe/webhook` with exactly these events:
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired` and `charge.refunded`.
+   Copy that endpoint's signing secret (`whsec_...`) into `STRIPE_WEBHOOK_SECRET` on Vercel
+   and redeploy. It is a different value from the one `stripe listen` prints, which stays in
+   `.env.local` for local development.
+5. Set `NEXT_PUBLIC_SUPPLIER_PORTAL_URL` to the hosted Flask Supplier Portal login URL
+   (`https://<flask-host>/supplier-portal/login`), then redeploy.
+6. **Smoke test** on `https://<vercel-domain>`:
+   - The home page loads with product photos.
+   - Register a new account: the 6-digit code email arrives and the code works.
+   - Sign in and sign out (and "Continue with Google" if it is enabled).
+   - Add a part to the cart and open checkout.
+   - Pay with the test card `4242 4242 4242 4242`: Stripe returns to `/checkout/success`
+     on the Vercel URL.
+   - The order becomes Paid in My orders (Stripe Dashboard > Webhooks shows 200 for the event).
+   - The confirmation email arrives and its invoice and receipt links open the Vercel URL.
+   - The invoice and receipt pages open and print.
+   - Refund the payment in the Stripe Dashboard: the order shows Refunded and the refund
+     email arrives.
+   - On `/partners`, "Enter Supplier Portal" opens the Flask login page.
+
 ## Database contract
 
 The app may query only these objects (all readable by `anon` and `authenticated`):

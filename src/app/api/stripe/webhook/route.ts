@@ -17,6 +17,10 @@ import { confirmationTypeOf, orderEmailDeps } from './order-email';
 // Stripe webhook: the only place that confirms payment. Node runtime for the Stripe SDK.
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// Seconds the function may run on Vercel. The order email is sent with after(), which shares
+// this limit; its worst case (DNS and connect timeouts, a 2 second wait, one retry) is about
+// 62 seconds. 120 is within every Vercel plan's Fluid compute maximum (300 on Hobby).
+export const maxDuration = 120;
 
 function deps(): WebhookDeps {
   const stripe = getStripe();
