@@ -19,10 +19,19 @@ export interface ProfileValues {
 }
 
 /**
- * mode "create": all fields including NIC, calls register_customer (no email field).
+ * mode "create": all fields including NIC, calls register_customer (no email field). `next` is
+ * the page to continue to afterwards (validated again by the action).
  * mode "update": contact fields only; NIC and email are shown read-only by the page.
  */
-export function ProfileForm({ mode, initial }: { mode: 'create' | 'update'; initial?: ProfileValues }) {
+export function ProfileForm({
+  mode,
+  initial,
+  next,
+}: {
+  mode: 'create' | 'update';
+  initial?: ProfileValues;
+  next?: string;
+}) {
   const [state, action] = useActionState(
     mode === 'create' ? createProfileAction : updateProfileAction,
     initialFormState,
@@ -35,6 +44,7 @@ export function ProfileForm({ mode, initial }: { mode: 'create' | 'update'; init
   return (
     <form ref={formRef} action={action} noValidate className="space-y-5">
       <FormMessage state={state} ref={messageRef} />
+      {mode === 'create' && next && <input type="hidden" name="next" value={next} />}
 
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-3 text-base font-semibold">Your details</legend>

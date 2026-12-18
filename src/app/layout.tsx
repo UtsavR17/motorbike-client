@@ -33,7 +33,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <PageShell>
                 <a
                   href="#main"
-                  className="sr-only z-50 rounded-control bg-accent px-4 py-2 font-semibold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+                  className="print-hide sr-only z-50 rounded-control bg-accent px-4 py-2 font-semibold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
                 >
                   Skip to content
                 </a>

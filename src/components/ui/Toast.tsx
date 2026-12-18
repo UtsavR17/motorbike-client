@@ -54,7 +54,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         id={TOAST_REGION_ID}
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 bottom-3 z-[60] flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:w-80"
+        className="print-hide pointer-events-none fixed inset-x-3 bottom-3 z-[60] flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:w-80"
       >
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={dismiss} />

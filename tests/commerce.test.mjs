@@ -224,6 +224,12 @@ function mockDeps(over = {}) {
     refund: async (...a) => {
       calls.refund.push(a);
     },
+    // Task 55 dependencies (no-ops here; tests/payment-details.test.mjs covers them).
+    recordFullRefund: async () => {},
+    captureChargeDetails: async () => {},
+    findOrderByPaymentIntent: async () => null,
+    saveRefund: async () => {},
+    scheduleOrderEmail: () => {},
     log: (level, message, fields) => calls.logs.push({ level, message, fields }),
     ...over,
   };

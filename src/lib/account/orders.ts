@@ -1,89 +1,14 @@
 import 'server-only';
 
 import { toNumber } from '@/lib/format';
-import { orderTypeOf, type OrderType } from '@/lib/orders/status';
+import { ORDER_COLUMNS, toOrder, type MyOrder, type MyOrderItem, type OrderRow } from '@/lib/orders/my-order';
 import { createClient } from '@/lib/supabase/server';
+
+export type { MyOrder, MyOrderItem, OrderStatus } from '@/lib/orders/my-order';
 
 // Customers read orders only through the my_orders / my_order_items views (RLS-scoped to the
 // signed-in customer). Explicit column lists; no audit columns exist in these views, and the
 // reservation columns describe the motorcycle without its VIN.
-
-export type OrderStatus =
-  | 'Pending Payment'
-  | 'Paid'
-  | 'Processing'
-  | 'Ready for Pickup'
-  | 'Out for Delivery'
-  | 'Completed'
-  | 'Cancelled';
-
-export interface MyOrder {
-  id: number;
-  date: string;
-  status: OrderStatus;
-  fulfilment: 'Delivery' | 'Pickup';
-  street: string | null;
-  town: string | null;
-  postCode: string | null;
-  phone: string | null;
-  estimatedDate: string | null;
-  /** For a reservation: the deposit. */
-  total: number;
-  paidAt: string | null;
-  orderType: OrderType;
-  /** Reservations only: visit-by date set when the deposit is paid. */
-  reservedUntil: string | null;
-  bikeDescription: string | null;
-  bikePrice: number | null;
-}
-
-export interface MyOrderItem {
-  stockId: number;
-  description: string;
-  quantity: number;
-  unitPrice: number;
-}
-
-const ORDER_COLUMNS =
-  'order_id,order_date,status,fulfilment,delivery_street,delivery_town,delivery_post_code,delivery_phone,estimated_date,total,paid_at,order_type,reserved_until,bike_description,bike_price';
-
-interface OrderRow {
-  order_id: number;
-  order_date: string;
-  status: OrderStatus;
-  fulfilment: 'Delivery' | 'Pickup';
-  delivery_street: string | null;
-  delivery_town: string | null;
-  delivery_post_code: string | null;
-  delivery_phone: string | null;
-  estimated_date: string | null;
-  total: number | string;
-  paid_at: string | null;
-  order_type: string | null;
-  reserved_until: string | null;
-  bike_description: string | null;
-  bike_price: number | string | null;
-}
-
-function toOrder(r: OrderRow): MyOrder {
-  return {
-    id: r.order_id,
-    date: r.order_date,
-    status: r.status,
-    fulfilment: r.fulfilment,
-    street: r.delivery_street,
-    town: r.delivery_town,
-    postCode: r.delivery_post_code,
-    phone: r.delivery_phone,
-    estimatedDate: r.estimated_date,
-    total: toNumber(r.total) ?? 0,
-    paidAt: r.paid_at,
-    orderType: orderTypeOf(r.order_type),
-    reservedUntil: r.reserved_until,
-    bikeDescription: r.bike_description,
-    bikePrice: toNumber(r.bike_price),
-  };
-}
 
 function fail(what: string, code: string | undefined): never {
   console.error(`[orders] ${what} failed: ${code ?? 'unknown'}`);

@@ -6,6 +6,12 @@
 // Every path that does not finalize an order logs one line with the event id, the event type
 // and a short reason code (WebhookReason), so a rejected or ignored event is always visible in
 // the server log. Bodies, secrets and card data are never logged.
+//
+// Task 55: after a paid order is finalized, the card and receipt details are saved (a failure
+// there is logged and never changes the response, because the order is already paid), and
+// charge.refunded events record the refunded total on the order (amounts only ever go up).
+
+import { nextRefund, refundedAmountMur, refundPaymentIntentId, type RefundedChargeLike } from './charge-details';
 
 export type FinalizeResult = 'paid' | 'already_paid' | 'refund_required';
 
@@ -21,7 +27,18 @@ export interface SessionLike {
 export interface EventLike {
   id: string;
   type: string;
+  /** Unix seconds when Stripe created the event. */
+  created?: number;
   data: { object: unknown };
+}
+
+/** The order a refunded charge belongs to (found by its PaymentIntent). */
+export interface RefundOrder {
+  orderId: number;
+  /** Online_Order.TotalAmount in MUR. */
+  totalAmount: number;
+  refundedAmount: number;
+  refundedAt: string | null;
 }
 
 export interface WebhookDeps {
@@ -35,6 +52,31 @@ export interface WebhookDeps {
   finalize(orderId: number, sessionId: string, paymentIntentId: string): Promise<FinalizeResult>;
   expire(orderId: number, sessionId: string): Promise<unknown>;
   refund(paymentIntentId: string, orderId: number): Promise<void>;
+  /**
+   * After the automatic full refund of an order that could not be paid (sold out, or paid
+   * after it was cancelled): records the refund on the order. Such orders have no
+   * StripePaymentIntentID, so their charge.refunded event cannot find them.
+   */
+  recordFullRefund(orderId: number, refundedAt: string): Promise<void>;
+  /**
+   * After a paid finalize: one Stripe call (PaymentIntent with latest_charge) and an update of
+   * the card brand, last 4, charge id and receipt URL, filtered by order AND payment intent.
+   * Throws on failure; the router logs it and carries on.
+   */
+  captureChargeDetails(orderId: number, paymentIntentId: string): Promise<void>;
+  /** The order whose StripePaymentIntentID is this one, or null. */
+  findOrderByPaymentIntent(paymentIntentId: string): Promise<RefundOrder | null>;
+  /**
+   * Stores the refunded total only if it is higher than the stored one (so concurrent or out
+   * of order events never lower it); `refundedAt` is set only for the first refund.
+   */
+  saveRefund(orderId: number, paymentIntentId: string, amount: number, refundedAt: string | null): Promise<void>;
+  /**
+   * Queues an order email to run after the response is sent (next/server after()). It must
+   * not throw or wait: the email can never change the webhook's status code. Sending at most
+   * once per order and email type is enforced by the email log (lib/email/send-once.ts).
+   */
+  scheduleOrderEmail(orderId: number, kind: 'confirmation' | 'refund', eventId: string): void;
   /** Charge currency in use (for example "mur"). */
   currency: string;
   /** Logs ids, types and reason codes only, never bodies, keys or card data. */
@@ -53,6 +95,8 @@ export interface WebhookResult {
     | 'refunded'
     | 'expired'
     | 'manual_review'
+    | 'refund_recorded'
+    | 'refund_unchanged'
     | 'error';
 }
 
@@ -72,7 +116,12 @@ export type WebhookReason =
   | 'amount_mismatch'
   | 'order_not_found'
   | 'session_mismatch'
-  | 'processing_error';
+  | 'processing_error'
+  | 'charge_details_unavailable'
+  | 'refund_record_failed'
+  | 'refund_amount_invalid'
+  | 'refund_unchanged'
+  | 'email_schedule_failed';
 
 /** Permanent errors from finalize_online_order: retrying will not help. */
 const PERMANENT: { token: string; reason: WebhookReason }[] = [
@@ -159,11 +208,98 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
 
   if (result === 'refund_required') {
     await deps.refund(paymentIntent, orderId);
+    try {
+      await deps.recordFullRefund(orderId, eventTime(event));
+      // "Item sold out, full refund" email (once per order), only for a recorded refund.
+      queueEmail(deps, orderId, 'refund', event, base);
+    } catch (err) {
+      deps.log('error', `Refund issued but not recorded on the order (${errorName(err)})`, { ...base, reason: 'refund_record_failed' });
+    }
     deps.log('info', 'Item or motorcycle no longer available when payment completed: order cancelled and payment refunded', base);
     return { status: 200, outcome: 'refunded' };
   }
+
+  // The order is paid whatever happens next: a failure here is logged, never retried by a 500.
+  try {
+    await deps.captureChargeDetails(orderId, paymentIntent);
+  } catch (err) {
+    deps.log('error', `Card and receipt details not saved (${errorName(err)}): the order stays paid`, {
+      ...base,
+      reason: 'charge_details_unavailable',
+    });
+  }
+  // Confirmation email, after the response. A duplicate event reaches here too; the email log
+  // makes sure the customer still gets only one.
+  queueEmail(deps, orderId, 'confirmation', event, base);
   deps.log('info', result === 'paid' ? 'Order paid' : 'Order already paid (duplicate event)', base);
   return { status: 200, outcome: result === 'paid' ? 'finalized' : 'already_paid' };
+}
+
+/** Error class name only: messages can carry ids or provider text, so they are not logged. */
+function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : 'error';
+}
+
+/** Queues an order email; a failure to queue is logged and never changes the response. */
+function queueEmail(
+  deps: WebhookDeps,
+  orderId: number,
+  kind: 'confirmation' | 'refund',
+  event: EventLike,
+  base: Record<string, string | number | null>,
+): void {
+  try {
+    deps.scheduleOrderEmail(orderId, kind, event.id);
+  } catch (err) {
+    deps.log('error', `${kind === 'refund' ? 'Refund' : 'Confirmation'} email not queued (${errorName(err)})`, {
+      ...base,
+      reason: 'email_schedule_failed',
+    });
+  }
+}
+
+/** When the event happened (ISO), falling back to now. */
+function eventTime(event: EventLike): string {
+  return typeof event.created === 'number' && event.created > 0
+    ? new Date(event.created * 1000).toISOString()
+    : new Date().toISOString();
+}
+
+/** charge.refunded: full or partial refunds, from the Dashboard or the automatic oversell refund. */
+async function recordRefund(event: EventLike, charge: RefundedChargeLike, deps: WebhookDeps): Promise<WebhookResult> {
+  const base = { event: event.id, type: event.type };
+  const paymentIntent = refundPaymentIntentId(charge);
+  if (!paymentIntent) {
+    deps.log('error', 'Refunded charge without a payment intent: ignored', { ...base, order: null, reason: 'payment_intent_missing' });
+    return { status: 200, outcome: 'ignored_no_order' };
+  }
+  const order = await deps.findOrderByPaymentIntent(paymentIntent);
+  if (!order) {
+    deps.log(
+      'info',
+      'No order has this payment intent: refund not recorded (automatic refunds of cancelled orders are recorded when issued)',
+      { ...base, order: null, reason: 'order_not_found' },
+    );
+    return { status: 200, outcome: 'ignored_no_order' };
+  }
+  const refunded = refundedAmountMur(charge, order.totalAmount);
+  if (refunded === null) {
+    deps.log('error', 'Refunded charge with unusable amounts: manual review', { ...base, order: order.orderId, reason: 'refund_amount_invalid' });
+    return { status: 200, outcome: 'manual_review' };
+  }
+  const change = nextRefund(order, refunded);
+  if (!change) {
+    deps.log('info', 'Refund already recorded (duplicate or older event)', { ...base, order: order.orderId, reason: 'refund_unchanged' });
+    return { status: 200, outcome: 'refund_unchanged' };
+  }
+  await deps.saveRefund(order.orderId, paymentIntent, change.amount, change.first ? eventTime(event) : null);
+  deps.log('info', change.amount >= order.totalAmount ? 'Full refund recorded' : 'Partial refund recorded', {
+    ...base,
+    order: order.orderId,
+  });
+  // One "refund issued" email per order, on the first recorded refund.
+  if (change.first) queueEmail(deps, order.orderId, 'refund', event, { ...base, order: order.orderId });
+  return { status: 200, outcome: 'refund_recorded' };
 }
 
 export async function handleStripeWebhook(
@@ -229,6 +365,8 @@ export async function handleStripeWebhook(
         });
         return { status: 200, outcome: 'expired' };
       }
+      case 'charge.refunded':
+        return await recordRefund(event, event.data.object as RefundedChargeLike, deps);
       default:
         deps.log('info', 'Event type not handled: ignored', {
           event: event.id,

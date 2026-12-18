@@ -52,3 +52,60 @@ export function signInHref(currentPath: unknown): string {
   if (!next || next === '/' || AUTH_PAGE.test(next)) return '/login';
   return `/login?next=${encodeURIComponent(next)}`;
 }
+
+/* ------------------------- Profile completion (Task 55) ------------------------- */
+
+/** The form where a signed-in user without a Customer record creates or claims one. */
+export const COMPLETE_PROFILE_PATH = '/account/profile/complete';
+
+/**
+ * A "next" worth carrying through profile completion: a safe path that is not the home page,
+ * the account overview (the default anyway), the profile form itself or an auth page.
+ * Returns '' when there is nothing to carry.
+ */
+export function profileNext(next: unknown): string {
+  const v = safeNext(next, '');
+  if (!v || v === '/' || v === DEFAULT_AFTER_LOGIN) return '';
+  if (v === COMPLETE_PROFILE_PATH || v.startsWith(`${COMPLETE_PROFILE_PATH}?`)) return '';
+  if (AUTH_PAGE.test(v)) return '';
+  return v;
+}
+
+/** /account/profile/complete, carrying a safe "next" so the customer returns there afterwards. */
+export function completeProfileHref(next: unknown): string {
+  const v = profileNext(next);
+  return v ? `${COMPLETE_PROFILE_PATH}?next=${encodeURIComponent(v)}` : COMPLETE_PROFILE_PATH;
+}
+
+/**
+ * Where a customer goes after creating (or claiming) their profile: the safe "next" they were
+ * heading to (for example /checkout), otherwise the account overview with a notice.
+ */
+export function afterProfilePath(next: unknown, claimed: boolean): string {
+  return profileNext(next) || `${DEFAULT_AFTER_LOGIN}?notice=${claimed ? 'profile-linked' : 'profile-created'}`;
+}
+
+export interface OAuthCallbackInput {
+  /** The one-time ?code= was present. */
+  hasCode: boolean;
+  /** exchangeCodeForSession succeeded. */
+  exchangeOk: boolean;
+  /** The user has a Customer record: true, false, or null when the lookup failed. */
+  hasCustomer: boolean | null;
+  /** Raw ?next= value from the callback URL (validated here). */
+  next: unknown;
+}
+
+/**
+ * Destination of /auth/callback (Google sign-in). A failed or cancelled sign-in goes back to
+ * /login with a generic error. A user without a Customer record (a new Google user) completes
+ * the profile first, keeping "next". Everyone else goes to the safe "next" or the home page.
+ * A failed customer lookup (null) is treated like "has a profile": the pages that need one
+ * still send the user to the form, so nothing is lost.
+ */
+export function oauthCallbackPath(input: OAuthCallbackInput): string {
+  if (!input.hasCode || !input.exchangeOk) return '/login?error=oauth';
+  const next = afterSignInPath(input.next);
+  if (input.hasCustomer === false) return completeProfileHref(next);
+  return next;
+}

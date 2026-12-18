@@ -11,13 +11,15 @@
     "check:rls": "node --env-file-if-exists=.env.local scripts/customer-rls-check.mjs",
     "check:orders": "node --env-file-if-exists=.env.local scripts/orders-rls-check.mjs",
     "check:appointments": "node --env-file-if-exists=.env.local scripts/appointments-rls-check.mjs",
-    "check:supplier-application": "node --env-file-if-exists=.env.local scripts/supplier-application-check.mjs"
+    "check:supplier-application": "node --env-file-if-exists=.env.local scripts/supplier-application-check.mjs",
+    "test:email": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --conditions=react-server --import ./tests/register-ts.mjs scripts/test-order-email.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.2",
     "lucide-react": "^1.52.0",
     "next": "16.3.8",
+    "nodemailer": "^10.6.7",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "server-only": "^0.0.1",
@@ -27,6 +29,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

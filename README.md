@@ -60,7 +60,7 @@ Other scripts:
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL. Also used to allow `next/image` remote images from `/storage/v1/object/public/**` on that host only. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public (publishable/anon) key. |
 | `NEXT_PUBLIC_SITE_URL` | Absolute site origin for auth redirect links. Default `http://localhost:3000`. |
-| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` | `true` shows "Continue with Google". Default `false` (button hidden). |
+| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` | `true` shows "Continue with Google" (the Google provider must be enabled in Supabase, see "Google sign-in setup"). Default `false` (button hidden). |
 | `NEXT_PUBLIC_SUPPLIER_PORTAL_URL` | Supplier Portal login page (the Flask app), linked after an application is approved. Development default `http://localhost:5000/supplier-portal/login`; set it to the real Flask URL when deployed. |
 | `TEST_EMAIL`, `TEST_PASSWORD`, `OTHER_CUSTOMER_ID` | Only for `npm run check:rls` / `check:orders`. Never commit real values. |
 | `STRIPE_SECRET_KEY` | Server only. Stripe **test** secret key (`sk_test_...`). Live keys are refused. |
@@ -68,8 +68,12 @@ Other scripts:
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only. Used exclusively by the Stripe webhook route to confirm payments. |
 | `STRIPE_CURRENCY` | `mur` (default) or `usd`. The shop always shows Rs. and stores MUR. |
 | `STRIPE_MUR_PER_USD` | Only with `usd`: rupees per dollar for the conversion (default 46, a demo value). |
+| `SMTP_USER` | Server only. Gmail address that sends order emails. |
+| `SMTP_PASSWORD` | Server only. A Gmail **App Password** made only for this shop (see "Order emails"). |
+| `EMAIL_FROM` | Server only. The From address: the same Gmail address (or a verified "Send mail as" alias). |
+| `SMTP_HOST`, `SMTP_PORT` | Optional. Default `smtp.gmail.com` and `465` (implicit TLS); `587` uses STARTTLS. |
 
-The browser only ever sees the public key. The three server-only secrets above live in
+The browser only ever sees the public key. The server-only secrets above live in
 `.env.local` (git-ignored; only `.env.example` is committed), are read only in
 `server-only` modules, and are never logged or rendered.
 
@@ -85,9 +89,38 @@ change them. Re-apply them when setting the project up again:
 - **SMTP:** a custom SMTP server, so codes are delivered reliably and rate limits are reasonable.
 - **URL configuration:** Site URL `http://localhost:3000`, redirect URL `http://localhost:3000/**`
   (add the production URL and `<site>/**` when deploying, and set `NEXT_PUBLIC_SITE_URL`).
-- **Google (optional):** enable the Google provider with a Google OAuth client whose
-  authorised redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`, then set
-  `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`. The app returns through `/auth/callback`.
+- **Google (optional):** see the checklist below.
+
+### Google sign-in setup
+
+The code is in place; Google sign-in only needs these switches (made by the project owner).
+
+1. **Google Cloud** (Google Auth Platform): create an OAuth client of type **Web application**.
+   - Authorised JavaScript origins: `http://localhost:3000` (and the hosted origin, if any).
+   - Authorised redirect URI: the callback shown on the Supabase Google provider page,
+     `https://<project-ref>.supabase.co/auth/v1/callback` (not the app's own `/auth/callback`).
+   - Scopes: `openid`, `email` and `profile` (the defaults).
+   - While the app's audience is in **Testing**, add every Google account used for the demo as a
+     test user (or publish the app).
+2. **Supabase dashboard:** Authentication > Providers > Google: enable it and paste the Client ID
+   and Client Secret. The secret stays in Supabase; the app never needs it.
+3. **Supabase URL configuration:** Site URL `http://localhost:3000`; Redirect URLs
+   `http://localhost:3000/**` (the `**` wildcard is required because the callback carries
+   `?next=`). Add `https://<host>/**` when hosting and set `NEXT_PUBLIC_SITE_URL`.
+4. **App:** set `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` in `.env.local` and restart `npm run dev`.
+
+How it behaves:
+
+- "Continue with Google" (on `/login` and `/register`) starts a PKCE sign-in and returns through
+  `/auth/callback`, which exchanges the one-time code for a session cookie.
+- A new Google user has no customer record yet, so the callback sends them to
+  `/account/profile/complete?next=<page>`. The form is prefilled with the first and last name
+  from Google (editable), and after saving they continue to the page they started from.
+- A Google email that matches an existing confirmed email account is linked to the same user
+  by Supabase (same customer, both sign-in methods work). A walk-in customer is claimed by
+  "Complete profile" with the same NIC and email, as for email accounts.
+- A cancelled or failed Google sign-in returns to `/login` with a generic message.
+- Manual identity linking stays disabled, and `user_metadata` is never used for a decision.
 
 ### Customer RLS check
 
@@ -117,13 +150,18 @@ in the browser, and no real money moves.
    ```
 3. **Forward webhooks** to the app while `npm run dev` runs (keep this terminal open):
    ```bash
-   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to localhost:3000/api/stripe/webhook
+   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded --forward-to localhost:3000/api/stripe/webhook
    ```
    It prints a signing secret (`whsec_...`): put it in `STRIPE_WEBHOOK_SECRET` and restart
    `npm run dev`. Recent Stripe CLI versions require `--events` (or `--all-snapshot`, which
    forwards every event; the app answers 200 and ignores the ones it does not handle).
 4. **Currency.** `STRIPE_CURRENCY=mur` (Stripe accepts Mauritian rupees in test mode). Set
    `usd` only if MUR is rejected; amounts are then converted at `STRIPE_MUR_PER_USD`.
+5. **Hosted deployment (later).** In the Stripe Dashboard (test mode) open Developers >
+   Webhooks, add the endpoint `https://<host>/api/stripe/webhook` and select exactly these
+   events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired` and `charge.refunded`.
+   Put that endpoint's signing secret in `STRIPE_WEBHOOK_SECRET` on the host.
 
 **Test cards** (any future expiry date, any CVC, any postcode):
 
@@ -156,6 +194,121 @@ order's `TotalAmount` (parts orders are still checked against their items). It t
 and sets the visit-by date (payment date + 7 days). If another customer reserved the unit
 first, the deposit is refunded automatically. Cancellations are handled by the dealership.
 
+**Card, receipt and refund details.** After a payment is confirmed the webhook reads the
+PaymentIntent's latest charge and stores the card brand and last four digits, the charge id
+and Stripe's receipt link on the order (never the full card number). Refunds made later in
+the Stripe Dashboard (full or partial) arrive as `charge.refunded`; the webhook stores the
+total refunded so far (an absolute amount, so repeated or out-of-order events never count a
+refund twice) and the date of the first refund. They show on the order page, the invoice and
+the receipt. The automatic refund of an oversold order is recorded on the order directly.
+
+### Invoices, receipts and order summaries
+
+- **Order page** (`/account/orders/<id>`): items with Subtotal, Delivery (or Store pickup)
+  "Free (Rs. 0.00)" and Total; a Payment block with the payment status (Awaiting payment,
+  Paid, Partially refunded, Refunded, Not charged), the card used ("Card (Visa ending 4242)
+  via Stripe", or "Card details not recorded" for orders paid before Task 55) and any refund
+  recorded by the webhook. "View invoice" and "View receipt" appear once the order is paid.
+- **Invoice** (`/account/orders/<id>/invoice`): our sales document. Number `INV-` plus the
+  6 digit order id (`INV-000091` for `ORD-000091`), dated by the payment date in Mauritius
+  time. Seller details come from `BUSINESS` in `src/config/shop.ts` (placeholders in square
+  brackets until replaced), with "This is not a VAT invoice." Reservations get a "Deposit
+  invoice" showing the full price, the deposit paid, the balance due at the dealership and
+  the visit-by date.
+- **Receipt** (`/account/orders/<id>/receipt`): proof of the card payment (amount, date and
+  time, method, references, refunds) with a link to Stripe's own receipt while it is stored.
+  Stripe's link expires after 30 days; our receipt page does not.
+- Both pages have a "Print or save as PDF" button (the browser's print dialog; no PDF
+  library). Print CSS hides the site header, footer and account menu and prints on A4.
+- Access: the customer's own orders only (another customer's id, an unknown id or an unpaid
+  order is a 404). The pages read `my_orders` with the customer's session; nothing is public
+  or reachable by token. Only `paid_at` (set by the webhook) makes an order paid.
+
+### Order emails
+
+When the webhook confirms a payment, the customer gets **one** email: "Order ORD-000091
+confirmed: invoice and receipt" (or "Reservation ... confirmed: deposit invoice and receipt"),
+with the order summary, the fulfilment details and links to the invoice page, the receipt
+page and the Stripe receipt (when stored). Stripe sends no receipt emails in test mode, and
+the app never sets `receipt_email`, so this is the only receipt email in live mode too.
+
+A second email, "Refund for order ORD-000091" (or "Refund of your deposit for ..."), is sent
+**once per order** when a refund is first recorded: a refund from the Stripe Dashboard
+(`charge.refunded`), or the automatic full refund when an item sold out or the motorcycle
+was no longer available while the customer was paying. Later partial refunds of the same
+order update the order page and the invoice but send no further email.
+
+Setup (Gmail):
+
+1. Use a Gmail account for the shop. Turn on **2-Step Verification** (Google Account >
+   Security), then open **App passwords** and create one named for the shop.
+2. In `.env.local` set `SMTP_USER` (the Gmail address), `SMTP_PASSWORD` (the 16 character
+   app password) and `EMAIL_FROM` (the same Gmail address: Gmail rewrites any other From
+   unless it is a verified "Send mail as" alias). Restart `npm run dev`.
+3. Gmail sends to about **500 recipients a day** from a personal account; more is blocked
+   for up to 24 hours. Enough for the demo. The app password is revoked when the Google
+   password changes.
+
+How it works:
+
+- The email is sent after the webhook has answered Stripe (`after()` from `next/server`),
+  so a slow or failing mail server never changes the webhook's status code and never
+  changes an order.
+- **At most once** per order and email type: the webhook first claims a row in
+  `Online_Order_Email` (unique order and type), then sends, then records `sent` or `failed`
+  with the number of attempts and a short code in `LastError`:
+
+  | Code | Meaning |
+  |---|---|
+  | `smtp_dns` | The SMTP host name did not resolve (EDNS, ENOTFOUND, EAI_AGAIN). |
+  | `smtp_timeout` | Timed out or the connection dropped (ETIMEDOUT, ESOCKET, ECONNECTION). |
+  | `smtp_auth` | Login refused (EAUTH, 534, 535): check `SMTP_USER` and the app password. |
+  | `smtp_recipient` | The recipient was rejected (EENVELOPE, 550). |
+  | `smtp_tls` | The TLS handshake failed (ETLS). |
+  | `smtp_rejected` | Another SMTP refusal with a reply code (for example 552 or 554). |
+  | `render_failed` | The email could not be built from the order. |
+  | `not_configured` | `SMTP_USER`, `SMTP_PASSWORD` or `EMAIL_FROM` is missing or invalid. |
+  | `order_unavailable`, `no_recipient` | The order or the customer's address could not be read. |
+  | `unknown` | Anything else; the server log line has the details. |
+
+  (`smtp_other` in older rows is the Task 55 catch-all, now split into the codes above.)
+- **One retry**, 2 seconds later, only for `smtp_dns` and for a `smtp_timeout` that provably
+  happened before any message data was sent (while connecting, greeting, starting TLS,
+  saying EHLO or logging in). A timeout or dropped connection later on might follow an
+  accepted message, so it is never retried. A duplicate or retried Stripe event finds the
+  claim and sends nothing. A row left as `sending` (crash between send and record) and a
+  `failed` row are never resent automatically.
+- The SMTP host is resolved with the operating system's resolver on every send and a new
+  connection is made each time, so a dev server that ran through a network or DNS outage
+  recovers as soon as the network does.
+- Missing SMTP settings are not an error: the row is recorded as `not_configured` and the
+  log shows `email_not_configured`.
+- Each failure writes one server log line (`[order-email] Email not sent {...}`) with the
+  event id, order id, email type, reason code, error name and code, SMTP reply code and
+  command, and at most 200 characters of the error message with email addresses and the
+  SMTP user and password removed. Never the recipient list, the message or the SMTP
+  settings. The address is read from `Customer.Email` and is not stored in the email log.
+
+Check the mail setup without the database or Stripe (development only; refuses to run when
+`NODE_ENV` is production). It renders a confirmation for a fake order, sends it with the
+app's real mailer and prints `SENT` or `FAILED <code>` with the sanitized error:
+
+```bash
+npm run test:email -- you@example.com
+```
+
+Manual test: run `stripe listen` (with `charge.refunded` in the events list), pay with
+`4242 4242 4242 4242`, and check the inbox of the test customer; then run
+`stripe events resend <evt id>` for that payment and confirm no second email arrives.
+
+Three different documents:
+
+| Document | Made by | What it is |
+|---|---|---|
+| Stripe receipt | Stripe | Proof of the card payment, hosted by Stripe (`receipt_url`); the link expires after 30 days. |
+| Invoice (`INV-...`) | This app | The dealership's sales document for the order (deposit invoice for a reservation). |
+| Confirmation email | This app | "Order confirmed" with the summary and links to the invoice, our receipt page and the Stripe receipt. |
+
 ## Database contract
 
 The app may query only these objects (all readable by `anon` and `authenticated`):
@@ -187,7 +340,12 @@ Signed-in customers (role `authenticated`, under RLS):
   with the user's session. `Supplier_Application` and `Supplier` are never queried.
 - Webhook only (service-role key): `finalize_online_order` and `expire_online_order`, plus a
   read of `Online_Order` (`OrderType`, `TotalAmount`) and `Online_Order_Item` to re-check
-  the charged amount.
+  the charged amount. Since Task 55 it also writes `Online_Order.StripeChargeID`,
+  `CardBrand`, `CardLast4`, `ReceiptUrl`, `RefundedAmount` and `RefundedAt` (each update is
+  filtered by `OrderID` and, where known, `StripePaymentIntentID`), reads the order, its items
+  and the customer's name and email for the confirmation email, and claims and records rows
+  in `Online_Order_Email` (never readable by customers). Customers read the card, receipt and
+  refund details through the last five columns of `my_orders`.
 
 Base tables (`Stock`, `New_MotorBike`, `Supplier_Product`, `Customer`, ...) are not
 readable with the public key. Database changes are applied by the project owner, never
@@ -201,16 +359,20 @@ src/
   app/                        routes: /, /parts, /parts/[partId], /bikes, /bikes/[modelId],
                               /services, /cart, plus loading, error and not-found UI
     login, register, verify, forgot-password, reset-password, auth/callback
-    account/                  overview, orders (+ detail), profile (+ complete), security, garage
-    cart, checkout (+ success, cancelled), api/stripe/webhook
+    account/                  overview, orders (+ detail, invoice, receipt), profile (+ complete),
+                              security, garage
+    cart, checkout (+ success, cancelled)
+    api/stripe/webhook        route.ts (the only service-role user) + order-email.ts
   components/
     layout/                   header, mobile menu, search box, footer
     catalog/                  cards, vehicle finder, filters, sort links, trust strip
     ui/                       image with placeholder, badges, pagination, empty states, skeletons
     forms/                    field, message, submit button, focus-on-error hook
     account/                  auth, profile and garage forms, account navigation
-    cart/, checkout/, orders/ cart provider and view, checkout form, order badges and summaries
-  config/shop.ts              shop constants (currency, page size, delivery text, deposit %)
+    cart/, checkout/, orders/ cart provider and view, checkout form, order badges, summaries,
+                              invoice and receipt documents, print button
+  config/shop.ts              shop constants (currency, page size, delivery text, deposit %,
+                              business details for invoices: placeholders in square brackets)
   lib/
     supabase/                 browser, server and proxy clients (publishable key only)
     catalog/                  server-only data access for the views and RPC
@@ -219,7 +381,10 @@ src/
     account/                  garage and order data, notices
     cart/, checkout/          cart storage format, checkout validation and error mapping
     commerce/money.ts         MUR to Stripe minor units (toMinorUnits)
-    stripe/                   server-only Stripe client (test keys only) and the webhook router
+    stripe/                   server-only Stripe client (test keys only), the webhook router and
+                              charge and refund parsing
+    orders/                   order row mapping and the invoice and receipt document model
+    email/                    SMTP settings and error codes, templates, compose, send-once, mailer
     supabase/admin.ts         service-role client: imported ONLY by the webhook route
     params.ts                 validated URL parameter parsing and canonical URLs
     format.ts, labels.ts      money, ranges and display helpers
@@ -228,6 +393,7 @@ scripts/customer-rls-check.mjs  live RLS check (npm run check:rls)
 scripts/orders-rls-check.mjs    live online-order check (npm run check:orders)
 scripts/appointments-rls-check.mjs  live appointment check (npm run check:appointments)
 scripts/supplier-application-check.mjs  live supplier application check (npm run check:supplier-application)
+scripts/test-order-email.mjs    dev-only mail check, no database (npm run test:email -- <address>)
 tests/                          unit tests (npm test)
 ```
 

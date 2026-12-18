@@ -34,7 +34,7 @@ export async function SiteHeader() {
   const linkClass =
     'hidden h-10 items-center gap-2 rounded-control px-3 text-sm font-medium text-white/90 hover:bg-white/10 hover:text-white lg:inline-flex';
   return (
-    <header className="sticky top-0 z-40 bg-ink text-white shadow-sm">
+    <header className="print-hide sticky top-0 z-40 bg-ink text-white shadow-sm">
       <div className="container-page relative flex h-16 items-center gap-4">
         <Logo />
 

@@ -1,4 +1,4 @@
-import { CURRENCY_LABEL, ORDER_ID_PREFIX } from '@/config/shop';
+import { CURRENCY_LABEL, INVOICE_PREFIX, ORDER_ID_PREFIX } from '@/config/shop';
 
 /** Converts a NUMERIC value (number or numeric string) to a finite number, else null. */
 export function toNumber(value: unknown): number | null {
@@ -60,6 +60,33 @@ export function joinList(values: string[]): string {
 /** "ORD-000123". The single place order ids are formatted for display. */
 export function formatOrderId(id: number): string {
   return `${ORDER_ID_PREFIX}${String(Math.trunc(id)).padStart(6, '0')}`;
+}
+
+/** "INV-000123": the invoice number of order 123 (one invoice per paid order). */
+export function formatInvoiceNumber(orderId: number): string {
+  return `${INVOICE_PREFIX}${String(Math.trunc(orderId)).padStart(6, '0')}`;
+}
+
+/** Always two decimals, for invoices and receipts: "Rs. 1,250.00", "Rs. 0.00". */
+export function formatAmount(value: number): string {
+  return `${CURRENCY_LABEL} ${moneyCents.format(Number.isFinite(value) ? value : 0)}`;
+}
+
+const mauritiusDateTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Indian/Mauritius',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** "16 Dec 2026, 14:05" in Mauritius time from a timestamp; null when missing or invalid. */
+export function formatDateTimeMauritius(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : mauritiusDateTime.format(d);
 }
 
 /** Calendar date like "8 Oct 2026" from an ISO date or timestamp; null when missing. */

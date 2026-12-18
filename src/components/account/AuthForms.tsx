@@ -16,7 +16,7 @@ import {
   verifyAction,
 } from '@/lib/actions/auth';
 import { RESEND_COOLDOWN_SECONDS, loginHref } from '@/lib/auth/config';
-import { ACCOUNT_EXISTS_MSG } from '@/lib/auth/errors';
+import { isAccountExistsMessage } from '@/lib/auth/errors';
 import { initialFormState } from '@/lib/forms';
 
 const PASSWORD_HINT = '8 to 72 characters, with at least one letter and one number.';
@@ -34,7 +34,7 @@ export function RegisterForm({ next }: { next?: string }) {
       <div>
         <Field name="email" label="Email" type="email" autoComplete="email" maxLength={100} required
           defaultValue={state.values?.email} error={e.email} />
-        {e.email === ACCOUNT_EXISTS_MSG && (
+        {isAccountExistsMessage(e.email) && (
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <Link href={loginHref(next)} className="link">Sign in</Link>
             <Link href="/forgot-password" className="link">Reset your password</Link>

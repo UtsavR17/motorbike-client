@@ -179,7 +179,7 @@ function CartDrawerFrame({ active, onClose }: { active: boolean; onClose: () => 
   const shown = ready ? count : 0;
 
   return (
-    <div className="fixed inset-0 z-50">
+    <div className="print-hide fixed inset-0 z-50">
       <div
         aria-hidden="true"
         onClick={onClose}

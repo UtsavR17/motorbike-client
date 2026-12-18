@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { mapProfileUpdateError, mapRegisterCustomerError } from '@/lib/auth/errors';
+import { loginHref } from '@/lib/auth/config';
+import { afterProfilePath, completeProfileHref, profileNext } from '@/lib/auth/redirect';
 import { getCustomerOrNull, requireCustomer, requireUser } from '@/lib/auth/session';
 import {
   PROFILE_CREATE_FIELDS,
@@ -22,11 +24,13 @@ interface RegisterCustomerRow {
 
 /**
  * Creates (or claims) the customer profile through the register_customer RPC.
- * No email is sent: the database uses the verified login email.
+ * No email is sent: the database uses the verified login email. Afterwards the customer
+ * continues to the safe "next" they were heading to, else the account overview.
  */
 export async function createProfileAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  await requireUser('/account/profile/complete');
-  if (await getCustomerOrNull()) redirect('/account/profile');
+  const next = profileNext(formData.get('next'));
+  await requireUser(completeProfileHref(next));
+  if (await getCustomerOrNull()) redirect(next || '/account/profile');
 
   const raw = readForm(formData, PROFILE_CREATE_FIELDS);
   const parsed = profileCreateSchema.safeParse(raw);
@@ -46,14 +50,14 @@ export async function createProfileAction(_prev: FormState, formData: FormData):
   });
   if (error) {
     const mapped = mapRegisterCustomerError(error);
-    if (mapped.redirect === 'profile') redirect('/account/profile');
-    if (mapped.redirect === 'login') redirect('/login?next=%2Faccount%2Fprofile%2Fcomplete');
+    if (mapped.redirect === 'profile') redirect(next || '/account/profile');
+    if (mapped.redirect === 'login') redirect(loginHref(completeProfileHref(next)));
     return errorState(raw, mapped);
   }
 
   const row = (Array.isArray(data) ? data[0] : data) as RegisterCustomerRow | null;
   revalidatePath('/', 'layout');
-  redirect(`/account?notice=${row?.claimed ? 'profile-linked' : 'profile-created'}`);
+  redirect(afterProfilePath(next, Boolean(row?.claimed)));
 }
 
 /** Updates contact fields on the customer's own row (RLS + trigger enforce the rest). */
