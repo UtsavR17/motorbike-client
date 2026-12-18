@@ -23,7 +23,7 @@ but only through public, read-only catalogue views.
   appointments and can cancel up to 2 hours before. The dealership confirms bookings and
   assigns a technician in the Admin Panel. Payment is made at the dealership.
 - Phase 6: "Become a supplier". A signed-in user with a verified email applies with company
-  details and a BRN document (PDF, JPG or PNG up to 5 MB, stored in a private bucket). The
+  details and a BRN document (PDF, JPG or PNG up to 4 MB, stored in a private bucket). The
   dealership reviews it in the Admin Panel; on approval the same email and password sign in
   to the Supplier Portal (`NEXT_PUBLIC_SUPPLIER_PORTAL_URL`).
 
@@ -353,8 +353,9 @@ Production). Values are never committed; `.env.example` lists the same names.
 **Known limits on Vercel**
 
 - A function accepts a request body of at most 4.5 MB (larger requests get
-  `413 FUNCTION_PAYLOAD_TOO_LARGE`). The supplier application allows a 5 MB BRN document, so
-  on Vercel keep that file under about 4 MB.
+  `413 FUNCTION_PAYLOAD_TOO_LARGE`). The supplier application therefore accepts a BRN
+  document of at most 4 MB (the Supabase side still allows 5 MB). A file over 4.5 MB is
+  refused by Vercel before the app can show its own size message.
 - Order emails go out through Gmail SMTP (port 465) from the Vercel function. Confirm with the
   smoke test below; a failure is recorded in `Online_Order_Email.LastError` and in the
   function log line `[order-email] Email not sent`.

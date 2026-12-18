@@ -77,8 +77,10 @@ export const WORKSHOP_HOURS_TEXT = `${APPOINTMENT_OPEN_DAYS_TEXT}, ${APPOINTMENT
 
 /* ---------------------------- Supplier applications ---------------------------- */
 // Display and pre-checks only: submit_supplier_application and the storage bucket enforce these.
+// The file limit is 4 MB here (the Supabase side allows 5 MB) so the whole upload request stays
+// under Vercel's 4.5 MB request body limit.
 
-export const SUPPLIER_APPLICATION_MAX_FILE_MB = 5;
+export const SUPPLIER_APPLICATION_MAX_FILE_MB = 4;
 export const SUPPLIER_APPLICATION_MAX_ATTEMPTS = 3;
 // Supplier Portal login (the Flask app). Set NEXT_PUBLIC_SUPPLIER_PORTAL_URL to the real URL.
 export const SUPPLIER_PORTAL_URL =

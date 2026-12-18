@@ -126,6 +126,16 @@ describe('Stripe webhook route on Vercel', () => {
   });
 });
 
+describe('supplier document upload on Vercel', () => {
+  test('the largest allowed file plus the form fields fits under the 4.5 MB request body limit', () => {
+    const shop = read('src/config/shop.ts');
+    const mb = Number(shop.match(/^export const SUPPLIER_APPLICATION_MAX_FILE_MB = (\d+);$/m)?.[1]);
+    assert.equal(mb, 4);
+    // 100 KB covers the text fields and the multipart framing with room to spare.
+    assert.ok(mb * 1024 * 1024 + 100 * 1024 < 4_500_000);
+  });
+});
+
 describe('no hardcoded localhost in production code', () => {
   test('localhost appears only as a development fallback in the three config spots', () => {
     const withLocalhost = sourceFiles('src').filter((path) => /localhost|127\.0\.0\.1/.test(read(path))).sort();
