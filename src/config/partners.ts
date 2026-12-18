@@ -15,6 +15,15 @@ export const PARTNER_LINKS = {
   portal: SUPPLIER_PORTAL_URL,
 } as const;
 
+/**
+ * The footer's Partnership column: the landing page (orange, primary) and the supplier
+ * application. Both are internal links. "Become a supplier" appears only here.
+ */
+export const PARTNERSHIP_FOOTER_LINKS = [
+  { href: PARTNERS_PATH, label: `Partner with ${SHOP_NAME}`, primary: true },
+  { href: SUPPLIER_APPLICATION_PATH, label: 'Become a supplier', primary: false },
+] as const;
+
 /** An absolute http(s) URL: another site or app, such as the Supplier Portal. */
 export function isExternalUrl(href: string): boolean {
   return /^https?:\/\//i.test(href);

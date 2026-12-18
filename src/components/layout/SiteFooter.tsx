@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Store, Truck } from 'lucide-react';
+import { PARTNERSHIP_FOOTER_LINKS } from '@/config/partners';
 import { DELIVERY_ESTIMATE, PICKUP_ESTIMATE, SHOP_NAME, SHOP_TAGLINE } from '@/config/shop';
 import { NAV_LINKS } from './nav';
 
@@ -7,7 +8,7 @@ export function SiteFooter() {
   const year = new Date().getFullYear();
   return (
     <footer className="print-hide mt-16 bg-ink text-white/80">
-      <div className="container-page grid gap-10 py-12 md:grid-cols-3">
+      <div className="container-page grid gap-10 py-12 md:grid-cols-2 lg:grid-cols-4">
         <section aria-labelledby="footer-about">
           <h2 id="footer-about" className="text-base font-semibold text-white">
             {SHOP_NAME}
@@ -35,11 +36,24 @@ export function SiteFooter() {
                 My account
               </Link>
             </li>
-            <li>
-              <Link href="/become-a-supplier" className="hover:text-accent">
-                Become a supplier
-              </Link>
-            </li>
+          </ul>
+        </nav>
+
+        <nav aria-labelledby="footer-partnership">
+          <h2 id="footer-partnership" className="text-base font-semibold text-white">
+            Partnership
+          </h2>
+          <ul className="mt-3 space-y-2 text-sm">
+            {PARTNERSHIP_FOOTER_LINKS.map((link) => (
+              <li key={link.href}>
+                <Link
+                  href={link.href}
+                  className={link.primary ? 'font-semibold text-accent hover:text-accent-hover' : 'hover:text-accent'}
+                >
+                  {link.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </nav>
 

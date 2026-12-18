@@ -10,6 +10,7 @@ import {
   PARTNER_LINKS,
   PARTNER_PAGE,
   PARTNERS_PATH,
+  PARTNERSHIP_FOOTER_LINKS,
   SUPPLIER_APPLICATION_PATH,
 } from '../src/config/partners.ts';
 import { SHOP_NAME, SUPPLIER_PORTAL_URL } from '../src/config/shop.ts';
@@ -129,5 +130,36 @@ describe('partnership page copy', () => {
     for (const key of ['motorcycles', 'parts', 'accessories']) {
       assert.deepEqual([PARTNER_IMAGES[key].width, PARTNER_IMAGES[key].height], [800, 450]);
     }
+  });
+});
+
+describe('footer Partnership column', () => {
+  const footer = read('src/components/layout/SiteFooter.tsx');
+
+  test('"Partner with Bike World" (orange) goes to the landing page; "Become a supplier" to the application', () => {
+    assert.deepEqual(PARTNERSHIP_FOOTER_LINKS, [
+      { href: '/partners', label: 'Partner with Bike World', primary: true },
+      { href: '/become-a-supplier', label: 'Become a supplier', primary: false },
+    ]);
+    assert.equal(PARTNERSHIP_FOOTER_LINKS[1].href, PARTNER_LINKS.apply);
+  });
+
+  test('the footer renders these links as internal links, the first in orange', () => {
+    assert.match(footer, /PARTNERSHIP_FOOTER_LINKS\.map/);
+    assert.match(footer, /<Link\s+href=\{link\.href\}/);
+    assert.match(footer, /link\.primary \? 'font-semibold text-accent/);
+    assert.ok(!/ExternalLink/.test(footer), 'no external-link icon');
+    assert.ok(!/target=/.test(footer));
+  });
+
+  test('one Partnership heading and no duplicate supplier link', () => {
+    assert.equal(footer.match(/>\s*Partnership\s*</g)?.length, 1);
+    assert.ok(!footer.includes('/become-a-supplier'), 'only through PARTNERSHIP_FOOTER_LINKS');
+    assert.ok(!footer.includes('Become a supplier'));
+    assert.ok(!footer.includes('Partner with'));
+  });
+
+  test('the column shows for guests and signed-in users alike', () => {
+    assert.ok(!/getCurrentUser|accountName|signedIn/.test(footer));
   });
 });
