@@ -8,7 +8,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     serverActions: {
-      // Supplier applications upload one BRN document of up to 5 MB plus the form fields.
+      // Supplier applications upload one BRN document of up to 4 MB plus the form fields. The
+      // extra room lets a slightly larger file reach the app's own size message; Vercel itself
+      // refuses request bodies over 4.5 MB.
       bodySizeLimit: '6mb',
     },
   },

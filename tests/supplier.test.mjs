@@ -33,10 +33,10 @@ const firstIssue = (input) => {
 /* --------------------------------- Config --------------------------------- */
 
 describe('supplier config', () => {
-  test('5 MB and 3 attempts', () => {
-    assert.equal(SUPPLIER_APPLICATION_MAX_FILE_MB, 5);
+  test('4 MB and 3 attempts', () => {
+    assert.equal(SUPPLIER_APPLICATION_MAX_FILE_MB, 4);
     assert.equal(SUPPLIER_APPLICATION_MAX_ATTEMPTS, 3);
-    assert.equal(MAX_DOCUMENT_BYTES, 5 * 1024 * 1024);
+    assert.equal(MAX_DOCUMENT_BYTES, 4 * 1024 * 1024);
   });
 });
 
@@ -104,7 +104,7 @@ describe('document check', () => {
     assert.equal(checkDocument(null, PDF).ok, false);
     assert.equal(checkDocument(file('', 'application/octet-stream', 0), new Uint8Array()).ok, false);
     assert.match(checkDocument(file('brn.pdf', 'application/pdf', 0), new Uint8Array()).message, /empty/);
-    assert.match(checkDocument(file('brn.pdf', 'application/pdf', MAX_DOCUMENT_BYTES + 1), PDF).message, /5 MB/);
+    assert.match(checkDocument(file('brn.pdf', 'application/pdf', MAX_DOCUMENT_BYTES + 1), PDF).message, /4 MB/);
     assert.equal(checkDocument(file('brn.pdf', 'application/pdf', MAX_DOCUMENT_BYTES), PDF).ok, true);
     assert.equal(checkDocument(file('brn.pdf', 'application/pdf', 1), PDF).ok, true);
   });
