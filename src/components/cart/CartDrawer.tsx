@@ -74,6 +74,17 @@ export function CartDrawerProvider({ children }: { children: ReactNode }) {
   }, [phase]);
 
   const active = phase === 'open';
+
+  // Lets the toast stack (outside this provider) move left of the open drawer (globals.css).
+  useEffect(() => {
+    if (!active) return;
+    const html = document.documentElement;
+    html.dataset.cartDrawer = 'open';
+    return () => {
+      delete html.dataset.cartDrawer;
+    };
+  }, [active]);
+
   const api = useMemo<CartDrawerApi>(() => ({ isOpen: active, open, close }), [active, open, close]);
 
   return (
@@ -193,7 +204,7 @@ function CartDrawerFrame({ active, onClose }: { active: boolean; onClose: () => 
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`absolute inset-y-0 right-0 flex w-full flex-col bg-page shadow-2xl transition duration-[250ms] ease-out motion-reduce:transition-opacity motion-reduce:duration-150 min-[480px]:w-[420px] ${
+        className={`absolute inset-y-0 right-0 flex w-full flex-col bg-page shadow-2xl transition duration-[250ms] ease-out motion-reduce:transition-opacity motion-reduce:duration-150 min-[480px]:w-(--cart-drawer-width) ${
           active
             ? 'translate-x-0 opacity-100 starting:translate-x-full motion-reduce:starting:translate-x-0 motion-reduce:starting:opacity-0'
             : 'translate-x-full motion-reduce:translate-x-0 motion-reduce:opacity-0'

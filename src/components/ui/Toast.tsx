@@ -49,12 +49,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      {/* Always rendered, so screen readers know the live region before a toast appears. */}
+      {/* Always rendered, so screen readers know the live region before a toast appears.
+          Phones: full width above the bottom edge (safe-area aware). From sm: bottom right; while
+          the cart drawer is open the stack moves to just left of it (globals.css, .toast-region). */}
       <div
         id={TOAST_REGION_ID}
         role="status"
         aria-live="polite"
-        className="print-hide pointer-events-none fixed inset-x-3 bottom-3 z-[60] flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:w-80"
+        className="toast-region print-hide pointer-events-none fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:right-[max(1rem,env(safe-area-inset-right))] sm:w-80"
       >
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
