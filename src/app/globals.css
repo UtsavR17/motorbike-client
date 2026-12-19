@@ -84,6 +84,27 @@
   @apply font-medium text-accent-strong underline-offset-4 hover:underline;
 }
 
+/* Anchor links and in-page jumps land below the sticky header and scroll smoothly, unless
+   reduced motion is preferred. The padding equals the header height (SiteHeader.tsx): the
+   h-16 bar, plus from lg the main nav row (1px border and h-11 links). Route changes stay
+   instant: the html element carries data-scroll-behavior="smooth" (Next.js 16), and the saved
+   scroll position is restored with behavior "instant" (nav-session.ts). */
+html {
+  scroll-padding-top: 4rem;
+}
+
+@media (min-width: 64rem) {
+  html {
+    scroll-padding-top: calc(6.75rem + 1px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 /* Cart drawer width from 480px (CartDrawer.tsx); the toast stack moves left of it. */
 :root {
   --cart-drawer-width: 420px;

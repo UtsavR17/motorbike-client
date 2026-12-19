@@ -154,7 +154,10 @@ export function restoreScrollIfRequested(url: string): void {
     if (cancelled) return;
     const max = document.documentElement.scrollHeight - window.innerHeight;
     if (max >= y || performance.now() - started > RESTORE_TIMEOUT_MS) {
-      if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, Math.min(y, Math.max(0, max)));
+      // "instant": the page uses smooth scrolling, but a restore must not animate from the top.
+      if (Math.abs(window.scrollY - y) > 1) {
+        window.scrollTo({ left: 0, top: Math.min(y, Math.max(0, max)), behavior: 'instant' });
+      }
       events.forEach((e) => window.removeEventListener(e, cancel));
       return;
     }
