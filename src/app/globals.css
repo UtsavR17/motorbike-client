@@ -84,11 +84,45 @@
   @apply font-medium text-accent-strong underline-offset-4 hover:underline;
 }
 
-/* Toast notifications: short rise and fade; fade only when reduced motion is preferred. */
+/* Anchor links and in-page jumps land below the sticky header and scroll smoothly, unless
+   reduced motion is preferred. The padding equals the header height (SiteHeader.tsx): the
+   h-16 bar, plus from lg the main nav row (1px border and h-11 links). Route changes stay
+   instant: the html element carries data-scroll-behavior="smooth" (Next.js 16), and the saved
+   scroll position is restored with behavior "instant" (nav-session.ts). */
+html {
+  scroll-padding-top: 4rem;
+}
+
+@media (min-width: 64rem) {
+  html {
+    scroll-padding-top: calc(6.75rem + 1px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Cart drawer width from 480px (CartDrawer.tsx); the toast stack moves left of it. */
+:root {
+  --cart-drawer-width: 420px;
+}
+
+/* Toast notifications: short rise and fade on phones, slide in from the right from sm;
+   fade only when reduced motion is preferred. */
 @keyframes toast-in {
   from {
     opacity: 0;
     transform: translateY(0.5rem);
+  }
+}
+
+@keyframes toast-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(1rem);
   }
 }
 
@@ -102,9 +136,32 @@
   animation: toast-in 200ms ease-out;
 }
 
+@media (min-width: 40rem) {
+  .toast-enter {
+    animation-name: toast-in-right;
+  }
+
+  .toast-region {
+    transition: right 250ms ease-out;
+  }
+}
+
+/* Drawer open (CartDrawer sets data-cart-drawer on html) and room for both: the stack sits
+   just left of the drawer, so it covers none of the drawer's buttons and Undo stays usable.
+   Narrower screens keep the stack where it is, above the drawer. */
+@media (min-width: 50rem) {
+  html[data-cart-drawer='open'] .toast-region {
+    right: calc(var(--cart-drawer-width) + 1rem);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast-enter {
     animation: toast-fade-in 150ms linear;
+  }
+
+  .toast-region {
+    transition: none;
   }
 }
 

@@ -24,7 +24,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const user = await getCurrentUser();
   return (
     // suppressHydrationWarning: browser extensions inject attributes before React loads (dev-only warning, not an app bug).
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    // data-scroll-behavior="smooth": Next.js 16 switches smooth scrolling off during route
+    // changes only with this attribute, so a new page starts at the top at once (globals.css).
+    <html lang="en" className={inter.variable} data-scroll-behavior="smooth" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col font-sans" suppressHydrationWarning>
         <CartProvider ownerId={user?.id ?? null}>
           <ToastProvider>
