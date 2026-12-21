@@ -19,6 +19,7 @@ import {
   PARTNER_IMAGES,
   PARTNER_LINKS,
   PARTNER_PAGE,
+  PARTNERS_BANNER,
   type PartnerImage,
   type SupplyKey,
 } from '@/config/partners';
@@ -34,10 +35,6 @@ export const metadata: Metadata = {
 
 const SUPPLY_ICONS: Record<SupplyKey, LucideIcon> = { motorcycles: Bike, parts: Wrench, accessories: HardHat };
 const STEP_ICONS: LucideIcon[] = [FileText, ClipboardCheck, BadgeCheck];
-
-/** Soft orange glow on the navy hero (decorative). */
-const HERO_GLOW =
-  'radial-gradient(circle at 85% 15%, rgba(230, 126, 34, 0.28), transparent 45%), radial-gradient(circle at 0% 100%, rgba(36, 48, 68, 0.95), transparent 60%)';
 
 /** The Supplier Portal is another app: same tab, as everywhere else on the site, without a referrer. */
 function PortalLink({ className, children }: { className: string; children: ReactNode }) {
@@ -57,27 +54,28 @@ function Photo({ image, sizes, preload = false }: { image: PartnerImage; sizes: 
 function HeroVisual() {
   const image = PARTNER_IMAGES.hero;
   return (
-    <div className="relative hidden aspect-[4/3] overflow-hidden rounded-card shadow-xl ring-1 ring-white/10 lg:block">
+    <div className={`relative hidden overflow-hidden rounded-card shadow-xl ring-1 ring-white/25 lg:block ${image.src ? 'aspect-[4/3]' : ''}`}>
       {image.src ? (
         <Photo image={image} sizes="(min-width: 1024px) 45vw, 100vw" preload />
       ) : (
-        <div aria-hidden="true" className="flex h-full flex-col bg-linear-to-br from-ink-soft via-ink to-ink p-8">
-          <div className="flex items-center gap-3">
-            <Handshake className="h-8 w-8 text-accent" />
-            <span className="text-sm font-semibold uppercase tracking-wider text-white/80">Supplier network</span>
+        // Frosted glass with no colour of its own: the blur sits on a separate layer so the
+        // tiles above it can blur (and lightly frost) the photo again.
+        <div aria-hidden="true" className="relative flex flex-col gap-6 p-7">
+          <div className="absolute inset-0 backdrop-blur-md" />
+          <div className="relative flex items-center gap-3">
+            <Handshake className="h-8 w-8 text-accent drop-shadow" />
+            <span className="text-sm font-semibold uppercase tracking-wider text-white text-shadow-md">Supplier network</span>
           </div>
-          <div className="my-auto grid grid-cols-3 gap-4">
-            {PARTNER_PAGE.supply.map(({ key, title }) => {
-              const Icon = SUPPLY_ICONS[key];
-              return (
-                <div key={key} className="rounded-card bg-white/5 p-4 text-center ring-1 ring-white/10">
-                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent text-ink">
-                    <Icon className="h-6 w-6" />
-                  </span>
-                  <p className="mt-3 text-sm font-semibold text-white">{title}</p>
-                </div>
-              );
-            })}
+          <div className="relative grid grid-cols-3 gap-4">
+            {PARTNER_PAGE.supply.map(({ key, title, label }) => (
+              <div
+                key={key}
+                className="flex min-h-32 flex-col justify-center rounded-card bg-ink/35 px-3 py-6 text-center ring-1 ring-white/25 backdrop-blur-xl"
+              >
+                <p className="text-base font-semibold text-white text-shadow-md">{title}</p>
+                <p className="mt-1 text-sm text-white/90 text-shadow-md">{label}</p>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -89,10 +87,25 @@ export default function PartnersPage() {
   const page = PARTNER_PAGE;
   return (
     <>
-      <section aria-labelledby="partners-heading" className="relative overflow-hidden bg-ink text-white">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ backgroundImage: HERO_GLOW }} />
+      {/* The photo fills the hero with no overlay; a text shadow keeps the white text readable.
+          bg-ink only shows until the photo has loaded. */}
+      <section aria-labelledby="partners-heading" className="relative isolate overflow-hidden bg-ink text-white">
+        <Image
+          src={PARTNERS_BANNER.src}
+          alt=""
+          fill
+          preload
+          sizes="100vw"
+          className="-z-20 object-cover"
+        />
+        {/* Light dark fade behind the text only: across the whole hero on phones (the text is full width),
+            on the left from lg so the right of the photo stays clear. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 bg-ink/45 lg:bg-transparent lg:bg-linear-to-r lg:from-ink/70 lg:via-ink/35 lg:via-35% lg:to-transparent lg:to-55%"
+        />
         <div className="container-page relative grid gap-10 py-12 sm:py-16 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:py-20">
-          <div>
+          <div className="text-shadow-lg">
             <p className="text-sm font-semibold uppercase tracking-wider text-accent">{page.eyebrow}</p>
             <h1
               id="partners-heading"
