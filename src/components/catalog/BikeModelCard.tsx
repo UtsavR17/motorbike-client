@@ -20,7 +20,7 @@ export function BikeModelCard({ model, imageSizes, eager = false }: BikeModelCar
   ].filter(Boolean) as string[];
 
   return (
-    <article className="card group relative flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
+    <article className="card group relative flex h-full flex-col overflow-hidden transition duration-200 ease-out hover:shadow-md motion-safe:hover:scale-[1.02]">
       <div className="relative aspect-[16/10] border-b border-line bg-card">
         <ProductImage
           src={model.image_url}

@@ -18,7 +18,7 @@ interface PartCardProps {
 
 export function PartCard({ product, imageSizes, eager = false }: PartCardProps) {
   return (
-    <article className="card group relative flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
+    <article className="card group relative flex h-full flex-col overflow-hidden transition duration-200 ease-out hover:shadow-md motion-safe:hover:scale-[1.02]">
       <div className="relative aspect-[16/9] border-b border-line bg-card sm:aspect-[4/3]">
         <ProductImage src={product.image_url} alt={product.part_name} sizes={imageSizes} eager={eager} />
       </div>
