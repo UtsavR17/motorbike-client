@@ -62,9 +62,10 @@ export default async function HomePage() {
             </div>
           </div>
 
-          <div className="rounded-card bg-card p-5 text-ink shadow-xl sm:p-6">
+          {/* Frosted glass like the Supplier network panel on /partners: no colour of its own, the photo shows through blurred. */}
+          <div className="rounded-card p-5 text-white shadow-xl ring-1 ring-white/25 backdrop-blur-md sm:p-6">
             <h2 className="text-lg font-bold">Shop by your bike</h2>
-            <p className="mb-4 mt-1 text-sm text-ink-muted">Find parts that are listed as compatible with your motorcycle.</p>
+            <p className="mb-4 mt-1 text-sm text-white/85">Find parts that are listed as compatible with your motorcycle.</p>
             <VehicleFinder models={models} maxYear={maxFinderYear()} />
           </div>
         </div>
