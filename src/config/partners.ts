@@ -45,19 +45,22 @@ export const PARTNER_PAGE = {
     {
       key: 'motorcycles',
       title: 'Motorcycles',
+      label: 'Motorcycle Supply',
       text: `Supply motorcycles and expand your business partnership with ${SHOP_NAME}.`,
     },
     {
       key: 'parts',
       title: 'Spare Parts',
+      label: 'Parts and Components',
       text: 'Provide quality motorcycle parts and components for our customers.',
     },
     {
       key: 'accessories',
       title: 'Accessories',
+      label: 'Riding Essentials',
       text: 'Offer motorcycle accessories and related products.',
     },
-  ] as const satisfies readonly { key: SupplyKey; title: string; text: string }[],
+  ] as const satisfies readonly { key: SupplyKey; title: string; label: string; text: string }[],
   stepsHeading: 'How it works',
   steps: [
     {
@@ -89,7 +92,10 @@ export interface PartnerImage {
  */
 export const PARTNER_IMAGES: Record<'hero' | SupplyKey, PartnerImage> = {
   hero: { src: null, alt: `Motorcycles in the ${SHOP_NAME} showroom`, width: 1200, height: 900 },
-  motorcycles: { src: null, alt: 'New motorcycles ready for delivery', width: 800, height: 450 },
-  parts: { src: null, alt: 'Motorcycle spare parts on a workshop bench', width: 800, height: 450 },
-  accessories: { src: null, alt: 'Motorcycle helmets and riding accessories', width: 800, height: 450 },
+  motorcycles: { src: '/partners/motorcycles.webp', alt: 'Motorcycles lined up in a showroom', width: 800, height: 450 },
+  parts: { src: '/partners/spare-parts.webp', alt: 'Motorcycle spare parts: a chain, a brake disc and caliper, an exhaust pipe and a shock absorber', width: 800, height: 450 },
+  accessories: { src: '/partners/accessories.webp', alt: 'A rider fastening a full-face motorcycle helmet', width: 800, height: 450 },
 };
+
+/** Full-width photo behind the /partners hero (public/partners/banner.webp, 1024 x 513). Decorative. */
+export const PARTNERS_BANNER = { src: '/partners/banner.webp', width: 1024, height: 513 } as const;
