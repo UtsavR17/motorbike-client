@@ -41,7 +41,7 @@ export function VehicleFinder({ models, maxYear }: VehicleFinderProps) {
   return (
     <CleanGetForm action="/parts" aria-label="Find parts for your motorcycle" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_0.8fr_auto] lg:items-end">
       <div>
-        <label htmlFor={`${id}-brand`} className="mb-1 block text-sm font-medium text-ink">
+        <label htmlFor={`${id}-brand`} className="mb-1 block text-sm font-medium text-white text-shadow-sm">
           Brand
         </label>
         {/* No name attribute: the brand only narrows the model list and is not submitted. */}
@@ -64,7 +64,7 @@ export function VehicleFinder({ models, maxYear }: VehicleFinderProps) {
       </div>
 
       <div>
-        <label htmlFor={`${id}-model`} className="mb-1 block text-sm font-medium text-ink">
+        <label htmlFor={`${id}-model`} className="mb-1 block text-sm font-medium text-white text-shadow-sm">
           Model
         </label>
         <select
@@ -91,8 +91,8 @@ export function VehicleFinder({ models, maxYear }: VehicleFinderProps) {
       </div>
 
       <div>
-        <label htmlFor={`${id}-year`} className="mb-1 block text-sm font-medium text-ink">
-          Year <span className="font-normal text-ink-muted">(optional)</span>
+        <label htmlFor={`${id}-year`} className="mb-1 block text-sm font-medium text-white text-shadow-sm">
+          Year <span className="font-normal text-white/80">(optional)</span>
         </label>
         <input
           id={`${id}-year`}
