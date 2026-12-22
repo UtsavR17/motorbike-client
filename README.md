@@ -183,6 +183,13 @@ stripe checkout sessions expire cs_test_...
 stripe events resend evt_...
 ```
 
+**Status right after payment.** Do not assume a freshly paid order is `Paid`. With the Task 66
+database trigger, store pickup becomes `Ready for Pickup` and home delivery under Rs 5,000
+becomes `Out for Delivery` in the same transaction as the payment; home delivery of Rs 5,000 or
+more stays `Paid`. Use `paid_at` to ask "is it paid?". The limit is the database function
+`auto_delivery_limit()`; `AUTO_DELIVERY_LIMIT` in `src/config/shop.ts` only decides whether the
+order page shows a Processing step, so change both together.
+
 **How a reservation flows.** "Reserve with deposit" on a motorcycle page opens
 `/reserve/<bikeId>` (sign-in and a completed profile required). After the customer ticks the
 confirmation box, `create_bike_reservation` creates a Pending Payment order of type

@@ -12,7 +12,15 @@ const STYLES: Record<string, { className: string; Icon: typeof Clock }> = {
 };
 
 /** The single order status badge used across checkout and account pages. */
-export function OrderStatusBadge({ status, orderType = 'Parts' }: { status: string; orderType?: OrderType }) {
+export function OrderStatusBadge({
+  status,
+  orderType,
+  fulfilment,
+}: {
+  status: string;
+  orderType: OrderType;
+  fulfilment: 'Delivery' | 'Pickup';
+}) {
   const style = STYLES[status] ?? { className: 'bg-page text-ink', Icon: Clock };
   const Icon = orderType === 'Reservation' && status === 'Paid' ? CalendarCheck : style.Icon;
   return (
@@ -20,7 +28,7 @@ export function OrderStatusBadge({ status, orderType = 'Parts' }: { status: stri
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${style.className}`}
     >
       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-      {orderStatusLabel(orderType, status)}
+      {orderStatusLabel(orderType, status, fulfilment)}
     </span>
   );
 }
