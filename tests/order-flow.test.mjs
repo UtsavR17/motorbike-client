@@ -1,6 +1,7 @@
 // Task 66: a paid parts order can skip Paid and Processing (a database trigger moves it on), so
 // the shop must not assume a freshly paid order is "Paid". Run: npm test
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { AUTO_DELIVERY_LIMIT } from '../src/config/shop.ts';
 import { composeOrderEmail } from '../src/lib/email/compose.ts';
@@ -78,11 +79,26 @@ describe('completed label', () => {
   });
 });
 
+const COLLECT = 'You can collect your order from 23 Dec 2099, the next working day after you ordered';
+
 describe('dates shown with a status', () => {
   const pickup = { fulfilment: 'Pickup', street: null, town: null, phone: null, estimatedDate: '2099-12-23' };
 
-  test('Ready for Pickup never shows a "from" date, even when the estimate is in the future', () => {
-    assert.equal(estimateOf(order({ ...pickup, status: 'Ready for Pickup' })), 'Your order is ready for pickup');
+  test('Ready for Pickup says from which date, the next working day, the order can be collected', () => {
+    assert.equal(estimateOf(order({ ...pickup, status: 'Ready for Pickup' })), COLLECT);
+  });
+  test('Ready for Pickup without a date still promises the next working day only', () => {
+    assert.equal(
+      estimateOf(order({ ...pickup, status: 'Ready for Pickup', estimatedDate: null })),
+      'You can collect your order from the next working day after you ordered',
+    );
+  });
+  test('the order page and the success page show this sentence through FulfilmentDetails', () => {
+    const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+    assert.match(read('components/orders/OrderSummary.tsx'), /const estimate = estimateOf\(order\)/);
+    for (const page of ['app/account/orders/[orderId]/page.tsx', 'app/checkout/success/page.tsx']) {
+      assert.match(read(page), /<FulfilmentDetails order=\{order\} \/>/, page);
+    }
   });
   test('before that, a pickup keeps its "from" date', () => {
     for (const status of ['Pending Payment', 'Paid', 'Processing']) {
@@ -113,12 +129,12 @@ describe('confirmation email and documents of an order that already moved on', (
       assert.equal(doc.cancelled, false, status);
     }
   });
-  test('pickup email: paid and ready, without a future date', () => {
+  test('pickup email: paid, with the collection date and no wording that it is ready now', () => {
     const o = order({ status: 'Ready for Pickup', fulfilment: 'Pickup', estimatedDate: '2099-12-23' });
     const { message } = composeOrderEmail('order_confirmation', o, items, buyer, 'http://localhost:3000');
     for (const part of [message.html, message.text]) {
-      assert.ok(part.includes('Your order is ready for pickup'));
-      assert.ok(!part.includes('2099'));
+      assert.ok(part.includes(COLLECT));
+      assert.ok(!/ready for pickup|\bnow\b/i.test(part));
     }
     assert.ok(message.text.includes('Payment status: Paid'));
   });

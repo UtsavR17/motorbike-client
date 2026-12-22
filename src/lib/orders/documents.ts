@@ -64,7 +64,7 @@ export interface OrderDocument {
   total: number;
   /** Fulfilment sentence ("Home delivery to ...", "Store pickup at the dealership", ...). */
   fulfilment: string;
-  /** "Estimated delivery by 21 Dec 2026", "Ready for pickup from 17 Dec 2026" or "Your order is ready for pickup"; parts only. */
+  /** "Estimated delivery by 21 Dec 2026", "Ready for pickup from 17 Dec 2026" or the collection sentence of estimateOf; parts only. */
   estimate: string | null;
   reservation: ReservationTerms | null;
   paid: boolean;
@@ -131,15 +131,18 @@ export function refundLineOf(order: MyOrder): string | null {
 }
 
 /**
- * Date sentence of a parts order, for the order pages and the confirmation email. The estimated
- * date is set at checkout, so it can still be in the future when the order is already Ready for
- * Pickup, Completed or Cancelled: those never show it.
+ * Date sentence of a parts order, for the order pages and the confirmation email. The database
+ * sets the estimated date at checkout (pickup: the next working day). A pickup order becomes
+ * Ready for Pickup as soon as it is paid (Task 66), but the promise stays "the next working day",
+ * so it always says from when it can be collected. Completed and Cancelled show no date.
  */
 export function estimateOf(order: MyOrder): string | null {
   if (order.orderType === 'Reservation') return null;
   if (order.status === 'Completed' || order.status === 'Cancelled') return null;
-  if (order.status === 'Ready for Pickup') return 'Your order is ready for pickup';
   const date = formatDate(order.estimatedDate);
+  if (order.status === 'Ready for Pickup') {
+    return `You can collect your order from ${date ? `${date}, ` : ''}the next working day after you ordered`;
+  }
   if (!date) return null;
   return order.fulfilment === 'Pickup' ? `Ready for pickup from ${date}` : `Estimated delivery by ${date}`;
 }

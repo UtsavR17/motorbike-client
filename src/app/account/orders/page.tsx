@@ -91,8 +91,7 @@ export default async function OrdersPage() {
                   <dt className="text-ink-muted">Fulfilment</dt>
                   <dd className="font-semibold">{o.fulfilment === 'Pickup' ? 'Store pickup' : 'Home delivery'}</dd>
                 </div>
-                {/* Ready for Pickup has no estimate left: the badge says it. */}
-                {o.status !== 'Ready for Pickup' && estimateOf(o) && (
+                {estimateOf(o) && (
                   <div>
                     <dt className="text-ink-muted">Estimate</dt>
                     <dd className="font-semibold">{estimateOf(o)}</dd>
