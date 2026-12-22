@@ -12,6 +12,13 @@ export const LOW_STOCK_THRESHOLD = 5;
 export const DELIVERY_ESTIMATE = '2 to 3 working days';
 export const PICKUP_ESTIMATE = 'Ready the next working day';
 
+/**
+ * Home delivery below this total (MUR) goes out for delivery as soon as it is paid. Display only:
+ * the rule itself is the database function auto_delivery_limit(). Keep the two equal; this value
+ * only decides whether the order page shows a Processing step.
+ */
+export const AUTO_DELIVERY_LIMIT = 5000;
+
 // Motorcycle reservations. The database (create_bike_reservation) computes the deposit that is
 // charged; these values are for display and must match it.
 export const BIKE_DEPOSIT_PERCENT = 10;

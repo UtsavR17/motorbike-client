@@ -14,31 +14,17 @@ import {
 } from '@/components/orders/ReservationSummary';
 import { Breadcrumbs } from '@/components/ui/PageIntro';
 import { noticeText } from '@/lib/account/notices';
-import { getMyOrder, getMyOrderItems, type MyOrder } from '@/lib/account/orders';
+import { getMyOrder, getMyOrderItems } from '@/lib/account/orders';
 import { requireCustomer } from '@/lib/auth/session';
 import { orderIdSchema } from '@/lib/checkout/validation';
 import { isReservationExpired } from '@/lib/commerce/reservation';
 import { formatDate, formatOrderId } from '@/lib/format';
 import { cancellationText } from '@/lib/orders/documents';
+import { orderSteps } from '@/lib/orders/progress';
 import { orderTypeLabel } from '@/lib/orders/status';
 import type { SearchParams } from '@/lib/params';
 
 export const metadata: Metadata = { title: 'Order details' };
-
-/** Steps of the order timeline for this order type and fulfilment method. */
-function timeline(order: MyOrder): { label: string; done: boolean }[] {
-  if (order.orderType === 'Reservation') {
-    const reached = order.status === 'Completed' ? 3 : order.status === 'Paid' ? 2 : 0;
-    return ['Deposit paid', 'Reserved', 'Collected'].map((label, i) => ({ label, done: reached > i }));
-  }
-  const middle = order.fulfilment === 'Pickup' ? 'Ready for Pickup' : 'Out for Delivery';
-  const steps = ['Paid', 'Processing', middle, 'Completed'];
-  const reached = steps.indexOf(order.status);
-  return steps.map((s, i) => ({
-    label: s === 'Ready for Pickup' ? 'Ready for pickup' : s === 'Out for Delivery' ? 'Out for delivery' : s,
-    done: reached >= i,
-  }));
-}
 
 export default async function OrderDetailPage({
   params,
@@ -58,7 +44,7 @@ export default async function OrderDetailPage({
   // Reservations have no items: the motorcycle is described on the order itself.
   const items = reservation ? [] : await getMyOrderItems(order.id);
   const notice = noticeText((await searchParams).notice);
-  const steps = timeline(order);
+  const steps = orderSteps(order);
 
   return (
     <div className="space-y-6">
@@ -68,7 +54,7 @@ export default async function OrderDetailPage({
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             {reservation ? 'Reservation' : 'Order'} {formatOrderId(order.id)}
           </h1>
-          <OrderStatusBadge status={order.status} orderType={order.orderType} />
+          <OrderStatusBadge status={order.status} orderType={order.orderType} fulfilment={order.fulfilment} />
         </div>
         <p className="mt-1 text-ink-muted">
           Placed {formatDate(order.date) ?? 'recently'}

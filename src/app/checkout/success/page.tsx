@@ -78,7 +78,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
           <p className="mt-2 text-ink-muted">
             Order ID <strong className="text-ink">{formatOrderId(order.id)}</strong>
           </p>
-          <div className="mt-2 flex justify-center"><OrderStatusBadge status={order.status} orderType={order.orderType} /></div>
+          <div className="mt-2 flex justify-center"><OrderStatusBadge status={order.status} orderType={order.orderType} fulfilment={order.fulfilment} /></div>
           {reservation ? (
           <div className="mt-4">
             {/* A reservation never touches the cart. */}

@@ -52,7 +52,7 @@ export default async function OrdersPage() {
                     {orderTypeLabel(o.orderType)}, placed {formatDate(o.date) ?? 'recently'}
                   </p>
                 </div>
-                <OrderStatusBadge status={o.status} orderType={o.orderType} />
+                <OrderStatusBadge status={o.status} orderType={o.orderType} fulfilment={o.fulfilment} />
               </div>
               {reservation ? (
                 <>

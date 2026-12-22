@@ -151,7 +151,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                   </span>
                   <span className="text-ink-muted">{formatDate(o.date)}</span>
                   <span className="font-semibold">{formatMoney(o.total)}</span>
-                  <OrderStatusBadge status={o.status} orderType={o.orderType} />
+                  <OrderStatusBadge status={o.status} orderType={o.orderType} fulfilment={o.fulfilment} />
                 </li>
               ))}
             </ul>
