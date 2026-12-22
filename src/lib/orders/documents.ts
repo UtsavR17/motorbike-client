@@ -64,7 +64,7 @@ export interface OrderDocument {
   total: number;
   /** Fulfilment sentence ("Home delivery to ...", "Store pickup at the dealership", ...). */
   fulfilment: string;
-  /** "Estimated delivery by 21 Dec 2026" or "Ready for pickup from 17 Dec 2026"; parts only. */
+  /** "Estimated delivery by 21 Dec 2026", "Ready for pickup from 17 Dec 2026" or "Your order is ready for pickup"; parts only. */
   estimate: string | null;
   reservation: ReservationTerms | null;
   paid: boolean;
@@ -130,9 +130,15 @@ export function refundLineOf(order: MyOrder): string | null {
   return `${full ? 'Refunded' : 'Partially refunded'} ${formatAmount(order.refundedAmount)}${on ? ` on ${on}` : ''}`;
 }
 
-/** Estimated date sentence of a parts order (same wording as the order page). */
+/**
+ * Date sentence of a parts order, for the order pages and the confirmation email. The estimated
+ * date is set at checkout, so it can still be in the future when the order is already Ready for
+ * Pickup, Completed or Cancelled: those never show it.
+ */
 export function estimateOf(order: MyOrder): string | null {
   if (order.orderType === 'Reservation') return null;
+  if (order.status === 'Completed' || order.status === 'Cancelled') return null;
+  if (order.status === 'Ready for Pickup') return 'Your order is ready for pickup';
   const date = formatDate(order.estimatedDate);
   if (!date) return null;
   return order.fulfilment === 'Pickup' ? `Ready for pickup from ${date}` : `Estimated delivery by ${date}`;

@@ -3,13 +3,13 @@ import Link from 'next/link';
 import { Package } from 'lucide-react';
 import { CancelOrderButton } from '@/components/orders/CancelOrderButton';
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
-import { estimateText } from '@/components/orders/OrderSummary';
 import { reservationBalance, reservedUntilText } from '@/components/orders/ReservationSummary';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { listMyOrders } from '@/lib/account/orders';
 import { requireCustomer } from '@/lib/auth/session';
 import { isReservationExpired } from '@/lib/commerce/reservation';
 import { formatDate, formatMoney, formatOrderId } from '@/lib/format';
+import { estimateOf } from '@/lib/orders/documents';
 import { orderTypeLabel } from '@/lib/orders/status';
 
 export const metadata: Metadata = { title: 'My orders' };
@@ -91,10 +91,11 @@ export default async function OrdersPage() {
                   <dt className="text-ink-muted">Fulfilment</dt>
                   <dd className="font-semibold">{o.fulfilment === 'Pickup' ? 'Store pickup' : 'Home delivery'}</dd>
                 </div>
-                {o.status !== 'Cancelled' && estimateText(o) && (
+                {/* Ready for Pickup has no estimate left: the badge says it. */}
+                {o.status !== 'Ready for Pickup' && estimateOf(o) && (
                   <div>
                     <dt className="text-ink-muted">Estimate</dt>
-                    <dd className="font-semibold">{estimateText(o)}</dd>
+                    <dd className="font-semibold">{estimateOf(o)}</dd>
                   </div>
                 )}
               </dl>

@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { AUTO_DELIVERY_LIMIT } from '../src/config/shop.ts';
+import { composeOrderEmail } from '../src/lib/email/compose.ts';
+import { buildOrderDocument, estimateOf, paymentStatusOf } from '../src/lib/orders/documents.ts';
 import { orderSteps } from '../src/lib/orders/progress.ts';
 import { orderStatusLabel } from '../src/lib/orders/status.ts';
 
@@ -73,5 +75,55 @@ describe('completed label', () => {
     assert.equal(orderStatusLabel('Parts', 'Completed', 'Delivery'), 'Delivered');
     assert.equal(orderStatusLabel('Parts', 'Completed', 'Pickup'), 'Completed');
     assert.equal(orderStatusLabel('Reservation', 'Completed', 'Pickup'), 'Collected');
+  });
+});
+
+describe('dates shown with a status', () => {
+  const pickup = { fulfilment: 'Pickup', street: null, town: null, phone: null, estimatedDate: '2099-12-23' };
+
+  test('Ready for Pickup never shows a "from" date, even when the estimate is in the future', () => {
+    assert.equal(estimateOf(order({ ...pickup, status: 'Ready for Pickup' })), 'Your order is ready for pickup');
+  });
+  test('before that, a pickup keeps its "from" date', () => {
+    for (const status of ['Pending Payment', 'Paid', 'Processing']) {
+      assert.equal(estimateOf(order({ ...pickup, status })), 'Ready for pickup from 23 Dec 2099');
+    }
+  });
+  test('Out for Delivery keeps the estimated delivery date', () => {
+    assert.equal(estimateOf(order({ status: 'Out for Delivery' })), 'Estimated delivery by 24 Dec 2026');
+  });
+  test('Completed and Cancelled show no estimate', () => {
+    for (const status of ['Completed', 'Cancelled']) {
+      assert.equal(estimateOf(order({ status })), null);
+      assert.equal(estimateOf(order({ ...pickup, status })), null);
+    }
+  });
+});
+
+describe('confirmation email and documents of an order that already moved on', () => {
+  const buyer = { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.test' };
+  const items = [{ stockId: 1, description: 'Oil filter', quantity: 1, unitPrice: 602.5 }];
+
+  test('invoice, receipt and payment status depend on paid_at, not on the status', () => {
+    for (const status of ['Paid', 'Processing', 'Ready for Pickup', 'Out for Delivery', 'Completed']) {
+      const o = order({ status });
+      assert.equal(paymentStatusOf(o), 'Paid', status);
+      const doc = buildOrderDocument(o, items, buyer);
+      assert.equal(doc.paid, true, status);
+      assert.equal(doc.cancelled, false, status);
+    }
+  });
+  test('pickup email: paid and ready, without a future date', () => {
+    const o = order({ status: 'Ready for Pickup', fulfilment: 'Pickup', estimatedDate: '2099-12-23' });
+    const { message } = composeOrderEmail('order_confirmation', o, items, buyer, 'http://localhost:3000');
+    for (const part of [message.html, message.text]) {
+      assert.ok(part.includes('Your order is ready for pickup'));
+      assert.ok(!part.includes('2099'));
+    }
+    assert.ok(message.text.includes('Payment status: Paid'));
+  });
+  test('delivery email: keeps the estimated date', () => {
+    const { message } = composeOrderEmail('order_confirmation', order({ status: 'Out for Delivery' }), items, buyer, 'http://localhost:3000');
+    assert.ok(message.text.includes('Estimated delivery by 24 Dec 2026'));
   });
 });

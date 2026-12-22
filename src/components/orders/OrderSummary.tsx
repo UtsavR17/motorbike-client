@@ -1,14 +1,7 @@
 import { Store, Truck } from 'lucide-react';
 import type { MyOrder, MyOrderItem } from '@/lib/account/orders';
-import { formatAmount, formatDate, formatMoney } from '@/lib/format';
-import { subtotalOf } from '@/lib/orders/documents';
-
-/** Estimated date sentence for an order. */
-export function estimateText(order: MyOrder): string | null {
-  const date = formatDate(order.estimatedDate);
-  if (!date) return null;
-  return order.fulfilment === 'Pickup' ? `Ready for pickup from ${date}` : `Estimated delivery by ${date}`;
-}
+import { formatAmount, formatMoney } from '@/lib/format';
+import { estimateOf, subtotalOf } from '@/lib/orders/documents';
 
 /**
  * Items with the order summary: Subtotal, the free delivery (or store pickup) row and the
@@ -69,7 +62,7 @@ export function OrderItemsTable({
 }
 
 export function FulfilmentDetails({ order }: { order: MyOrder }) {
-  const estimate = estimateText(order);
+  const estimate = estimateOf(order);
   if (order.fulfilment === 'Pickup') {
     return (
       <div className="card flex gap-3 p-4 text-sm">
