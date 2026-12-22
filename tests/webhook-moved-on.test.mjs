@@ -44,6 +44,8 @@ function world(over = {}) {
     captureChargeDetails: async () => {},
     findOrderByPaymentIntent: async () => null,
     saveRefund: async () => {},
+    isPending: async () => true,
+    refundReason: async (_pi, wasPending) => (wasPending ? 'sold_out' : 'cancelled'),
     scheduleOrderEmail(orderId, kind, eventId) {
       const type = kind === 'refund' ? 'refund_issued' : 'order_confirmation';
       tasks.push(sendOrderEmailOnce({ orderId, type, eventId }, {

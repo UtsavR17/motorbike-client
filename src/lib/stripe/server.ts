@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { CHECKOUT_SESSION_MINUTES } from '@/config/shop';
 import { SITE_URL } from '@/lib/auth/config';
 import { currencyConfig, toMinorUnits } from '@/lib/commerce/money';
+import type { ExpireDeps } from '@/lib/stripe/expire-sessions';
 
 // Test mode only. The SDK's default API version is used (not pinned here).
 
@@ -64,10 +65,35 @@ export async function createCheckoutSession(input: {
   });
 }
 
-/** Reads a Checkout Session (success page). Returns null for unknown or invalid ids. */
+/** Ids and error names only. */
+export const logCheckout: ExpireDeps['log'] = (level, message, fields) => {
+  const line = `[checkout] ${message} ${JSON.stringify(fields)}`;
+  if (level === 'error') console.error(line);
+  else console.info(line);
+};
+
+/** Short limits: closing a payment page is best effort and must not hang when Stripe is down. */
+const EXPIRE_OPTIONS = { timeout: 5000, maxNetworkRetries: 0 } as const;
+
+/** Stripe calls for expireOrderSessions: sessions of this app that can still be open. */
+export function expireSessionDeps(): ExpireDeps {
+  const stripe = getStripe();
+  // 5 minutes of margin for clock differences.
+  const since = Math.floor(Date.now() / 1000) - (CHECKOUT_SESSION_MINUTES + 5) * 60;
+  return {
+    listOpen: () => stripe.checkout.sessions.list({ status: 'open', created: { gte: since }, limit: 100 }, EXPIRE_OPTIONS),
+    expire: (sessionId) => stripe.checkout.sessions.expire(sessionId, {}, EXPIRE_OPTIONS),
+    log: logCheckout,
+  };
+}
+
+/**
+ * Reads a Checkout Session with its PaymentIntent (success page). Returns null for unknown or
+ * invalid ids.
+ */
 export async function retrieveCheckoutSession(sessionId: string): Promise<Stripe.Checkout.Session | null> {
   try {
-    return await getStripe().checkout.sessions.retrieve(sessionId);
+    return await getStripe().checkout.sessions.retrieve(sessionId, { expand: ['payment_intent'] });
   } catch {
     return null;
   }

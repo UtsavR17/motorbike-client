@@ -8,6 +8,7 @@ import { isEmailAddress } from '@/lib/email/smtp';
 import { composeOrderEmail } from '@/lib/email/compose';
 import { confirmationTypeFor, type OrderEmailType } from '@/lib/email/templates';
 import { toNumber } from '@/lib/format';
+import type { RefundReason } from '@/lib/stripe/refund-reason';
 import { toOrder, type MyOrderItem, type OrderRow } from '@/lib/orders/my-order';
 
 // Order email dependencies for the Stripe webhook (Task 55). Part of the webhook module: the
@@ -75,7 +76,8 @@ export async function confirmationTypeOf(admin: SupabaseClient, orderId: number)
   return confirmationTypeFor((data as { OrderType: string | null }).OrderType === 'Reservation' ? 'reservation' : 'parts');
 }
 
-export function orderEmailDeps(admin: SupabaseClient, log: SendOnceDeps['log']): SendOnceDeps {
+/** `refundReason`: why an order that was never paid is refunded (refund email only). */
+export function orderEmailDeps(admin: SupabaseClient, log: SendOnceDeps['log'], refundReason?: RefundReason): SendOnceDeps {
   return {
     log,
 
@@ -125,7 +127,7 @@ export function orderEmailDeps(admin: SupabaseClient, log: SendOnceDeps['log']):
       }
 
       const buyer = { firstName: c.FirstName ?? '', lastName: c.LastName ?? '', email: c.Email };
-      const composed = composeOrderEmail(type, view, items, buyer, SITE_URL);
+      const composed = composeOrderEmail(type, view, items, buyer, SITE_URL, refundReason);
       if ('error' in composed) return composed;
       return { to: c.Email, message: composed.message };
     },

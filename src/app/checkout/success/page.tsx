@@ -11,6 +11,7 @@ import { requireCustomer } from '@/lib/auth/session';
 import { sessionIdSchema } from '@/lib/checkout/validation';
 import { formatOrderId } from '@/lib/format';
 import type { SearchParams } from '@/lib/params';
+import { refundReasonOfIntent } from '@/lib/stripe/refund-reason';
 import { retrieveCheckoutSession } from '@/lib/stripe/server';
 import { orderIdFrom } from '@/lib/stripe/webhook-router';
 
@@ -40,6 +41,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
   const cancelled = order.status === 'Cancelled';
   // A cancelled order was refunded only if Stripe actually took the payment.
   const refunded = cancelled && session?.payment_status === 'paid';
+  const soldOut = refundReasonOfIntent(session?.payment_intent) === 'sold_out';
 
   return (
     <div className="container-page flex justify-center py-10">
@@ -85,8 +87,9 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
             {pending && <AwaitPaymentConfirmation what="reservation" />}
             {refunded && (
               <p className="text-sm text-ink-muted">
-                Another customer reserved this motorcycle before your payment completed, so this reservation was
-                cancelled and your deposit is being refunded in full.
+                {soldOut
+                  ? 'Another customer reserved this motorcycle before your payment completed, so this reservation was cancelled and your deposit is being refunded in full.'
+                  : 'This reservation was cancelled before your payment completed, so your deposit is being refunded in full.'}
               </p>
             )}
             {cancelled && !refunded && <p className="text-sm text-ink-muted">Nothing was charged.</p>}
@@ -102,8 +105,10 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
             {pending && <AwaitPaymentConfirmation />}
             {refunded && (
               <p className="text-sm text-ink-muted">
-                One of the items sold out before your payment completed, so this order was cancelled and your payment
-                is being refunded in full. Your cart has not been changed.
+                {soldOut
+                  ? 'One of the items sold out before your payment completed, so this order was cancelled and your payment is being refunded in full.'
+                  : 'This order was cancelled before your payment completed, so your payment is being refunded in full.'}{' '}
+                Your cart has not been changed.
               </p>
             )}
             {cancelled && !refunded && (

@@ -2,9 +2,10 @@
 
 import { redirect } from 'next/navigation';
 import { BIKE_DEPOSIT_PERCENT } from '@/config/shop';
-import { cancelMyPendingOrder } from '@/lib/account/orders';
+import { listMyCancelledReservationIds } from '@/lib/account/orders';
 import { requireCustomer } from '@/lib/auth/session';
 import { fieldErrorsFrom, readForm } from '@/lib/auth/validation';
+import { cancelPendingOrder, closePaymentPages } from '@/lib/checkout/cancel-order';
 import { mapReservationError } from '@/lib/checkout/errors';
 import { bikeIdSchema, reservationSchema } from '@/lib/checkout/validation';
 import { toNumber } from '@/lib/format';
@@ -56,6 +57,10 @@ export async function startReservationAction(_prev: FormState, formData: FormDat
   const created = (typeof data === 'string' ? JSON.parse(data) : data) as CreatedReservation;
   const deposit = toNumber(created.deposit);
 
+  // The database just cancelled this customer's earlier unpaid attempts for the motorcycle:
+  // close their payment pages too.
+  closePaymentPages(await listMyCancelledReservationIds());
+
   let sessionUrl: string | null = null;
   try {
     if (deposit === null || deposit <= 0) throw new Error('bad deposit');
@@ -79,7 +84,7 @@ export async function startReservationAction(_prev: FormState, formData: FormDat
 
   if (!sessionUrl) {
     // Releases the hold on the motorcycle straight away.
-    await cancelMyPendingOrder(created.order_id);
+    await cancelPendingOrder(created.order_id);
     return errorState(undefined, {
       message: 'We could not open the payment page right now. Nothing was charged; please try again in a moment.',
     });

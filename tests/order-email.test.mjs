@@ -353,6 +353,8 @@ function webhook(over = {}, emailOver = {}) {
     captureChargeDetails: async () => {},
     findOrderByPaymentIntent: async () => null,
     saveRefund: async () => {},
+    isPending: async () => true,
+    refundReason: async (_pi, wasPending) => (wasPending ? 'sold_out' : 'cancelled'),
     scheduleOrderEmail(orderId, kind, eventId) {
       // after(): runs once the response is sent.
       const type = kind === 'refund' ? 'refund_issued' : 'order_confirmation';
@@ -478,7 +480,7 @@ describe('refund email content', () => {
   });
 
   test('automatic refund when an item sold out (never paid): no receipt link', () => {
-    const e = refundEmail(doc({ status: 'Cancelled', paidAt: null, refundedAmount: 602.5, refundedAt: '2026-12-16T10:05:00Z', receiptUrl: null }), ctx);
+    const e = refundEmail(doc({ status: 'Cancelled', paidAt: null, refundedAmount: 602.5, refundedAt: '2026-12-16T10:05:00Z', receiptUrl: null }), { ...ctx, refundReason: 'sold_out' });
     assert.ok(e.text.includes('One of the items sold out before your payment completed'));
     assert.ok(e.text.includes('refunded your payment in full: Rs. 602.50'));
     assert.ok(!e.html.includes('/receipt"'));
@@ -491,7 +493,7 @@ describe('refund email content', () => {
       [],
       BUYER,
     );
-    const e = refundEmail(r, ctx);
+    const e = refundEmail(r, { ...ctx, refundReason: 'sold_out' });
     assert.equal(e.subject, 'Refund of your deposit for ORD-000091');
     assert.ok(e.text.includes('This motorcycle was no longer available when your payment completed'));
     assert.ok(e.html.includes('View reservation'));

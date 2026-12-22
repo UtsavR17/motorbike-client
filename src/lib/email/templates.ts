@@ -7,6 +7,7 @@
 import { SHOP_NAME } from '@/config/shop';
 import { formatAmount } from '@/lib/format';
 import type { OrderDocument } from '@/lib/orders/documents';
+import type { RefundReason } from '@/lib/stripe/refund-reason';
 
 export type OrderEmailType = 'order_confirmation' | 'reservation_confirmation' | 'refund_issued';
 
@@ -21,6 +22,8 @@ export interface EmailContext {
   firstName: string;
   /** NEXT_PUBLIC_SITE_URL: every absolute link is built from its origin. */
   siteUrl: string;
+  /** Refund email of an order that was never paid: why. Without it the wording is "cancelled". */
+  refundReason?: RefundReason;
 }
 
 const NAVY = '#1a2332';
@@ -245,7 +248,8 @@ export function confirmationEmail(doc: OrderDocument, ctx: EmailContext): EmailM
 /**
  * "Refund issued", sent once per order when a refund is first recorded: a refund from the
  * Stripe Dashboard (charge.refunded) or the automatic full refund of an order that could not
- * be paid (an item sold out, or the motorcycle was reserved by someone else).
+ * be paid (an item sold out, the motorcycle was reserved by someone else, or the order was
+ * cancelled before the payment completed).
  */
 export function refundEmail(doc: OrderDocument, ctx: EmailContext): EmailMessage {
   const links = orderLinks(doc, ctx.siteUrl);
@@ -258,7 +262,9 @@ export function refundEmail(doc: OrderDocument, ctx: EmailContext): EmailMessage
 
   const reasonText = doc.paid
     ? `We have refunded ${amount}${full ? `, your full ${payment},` : ` of your ${payment}`} for ${doc.orderRef}${doc.refundedOn ? ` on ${doc.refundedOn}` : ''}.`
-    : reservation
+    : ctx.refundReason !== 'sold_out'
+      ? `${reservation ? 'Reservation' : 'Order'} ${doc.orderRef} was cancelled before your payment completed, so we refunded your ${payment} in full: ${amount}.`
+      : reservation
       ? `This motorcycle was no longer available when your payment completed, so we cancelled reservation ${doc.orderRef} and refunded your deposit in full: ${amount}.`
       : `One of the items sold out before your payment completed, so we cancelled order ${doc.orderRef} and refunded your payment in full: ${amount}.`;
   const timing = 'A refund appears on your card within a few working days, depending on your bank.';

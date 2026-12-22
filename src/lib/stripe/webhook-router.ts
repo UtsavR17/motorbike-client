@@ -11,6 +11,7 @@
 // there is logged and never changes the response, because the order is already paid), and
 // charge.refunded events record the refunded total on the order (amounts only ever go up).
 
+import type { RefundReason } from './refund-reason';
 import { nextRefund, refundedAmountMur, refundPaymentIntentId, type RefundedChargeLike } from './charge-details';
 
 export type FinalizeResult = 'paid' | 'already_paid' | 'refund_required';
@@ -59,6 +60,16 @@ export interface WebhookDeps {
    */
   recordFullRefund(orderId: number, refundedAt: string): Promise<void>;
   /**
+   * Is the order still waiting for payment? Read before finalizing: if it is, and finalize then
+   * asks for a refund, the item sold out; if not, the order was cancelled before the payment.
+   */
+  isPending(orderId: number): Promise<boolean>;
+  /**
+   * Why the payment is refunded. When the item sold out this is also stored on the payment
+   * intent, so a retried event and the success page give the same reason.
+   */
+  refundReason(paymentIntentId: string, wasPending: boolean): Promise<RefundReason>;
+  /**
    * After a paid finalize: one Stripe call (PaymentIntent with latest_charge) and an update of
    * the card brand, last 4, charge id and receipt URL, filtered by order AND payment intent.
    * Throws on failure; the router logs it and carries on.
@@ -76,7 +87,7 @@ export interface WebhookDeps {
    * not throw or wait: the email can never change the webhook's status code. Sending at most
    * once per order and email type is enforced by the email log (lib/email/send-once.ts).
    */
-  scheduleOrderEmail(orderId: number, kind: 'confirmation' | 'refund', eventId: string): void;
+  scheduleOrderEmail(orderId: number, kind: 'confirmation' | 'refund', eventId: string, reason?: RefundReason): void;
   /** Charge currency in use (for example "mur"). */
   currency: string;
   /** Logs ids, types and reason codes only, never bodies, keys or card data. */
@@ -121,6 +132,7 @@ export type WebhookReason =
   | 'refund_record_failed'
   | 'refund_amount_invalid'
   | 'refund_unchanged'
+  | 'refund_reason_unavailable'
   | 'email_schedule_failed';
 
 /** Permanent errors from finalize_online_order: retrying will not help. */
@@ -193,6 +205,14 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
     return { status: 200, outcome: 'manual_review' };
   }
 
+  // Only the wording of a refund depends on this, so a failed read never stops the payment.
+  let wasPending = false;
+  try {
+    wasPending = await deps.isPending(orderId);
+  } catch (err) {
+    deps.log('error', `Order status not read before finalizing (${errorName(err)})`, { ...base, reason: 'refund_reason_unavailable' });
+  }
+
   let result: FinalizeResult;
   try {
     result = await deps.finalize(orderId, session.id, paymentIntent);
@@ -207,15 +227,27 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
   }
 
   if (result === 'refund_required') {
+    let reason: RefundReason = wasPending ? 'sold_out' : 'cancelled';
+    try {
+      reason = await deps.refundReason(paymentIntent, wasPending);
+    } catch (err) {
+      deps.log('error', `Refund reason not stored or read (${errorName(err)})`, { ...base, reason: 'refund_reason_unavailable' });
+    }
     await deps.refund(paymentIntent, orderId);
     try {
       await deps.recordFullRefund(orderId, eventTime(event));
-      // "Item sold out, full refund" email (once per order), only for a recorded refund.
-      queueEmail(deps, orderId, 'refund', event, base);
+      // Full refund email with its reason (once per order), only for a recorded refund.
+      queueEmail(deps, orderId, 'refund', event, base, reason);
     } catch (err) {
       deps.log('error', `Refund issued but not recorded on the order (${errorName(err)})`, { ...base, reason: 'refund_record_failed' });
     }
-    deps.log('info', 'Item or motorcycle no longer available when payment completed: order cancelled and payment refunded', base);
+    deps.log(
+      'info',
+      reason === 'sold_out'
+        ? 'Item or motorcycle no longer available when payment completed: order cancelled and payment refunded'
+        : 'Payment on an order that was already cancelled: payment refunded',
+      base,
+    );
     return { status: 200, outcome: 'refunded' };
   }
 
@@ -247,9 +279,10 @@ function queueEmail(
   kind: 'confirmation' | 'refund',
   event: EventLike,
   base: Record<string, string | number | null>,
+  reason?: RefundReason,
 ): void {
   try {
-    deps.scheduleOrderEmail(orderId, kind, event.id);
+    deps.scheduleOrderEmail(orderId, kind, event.id, reason);
   } catch (err) {
     deps.log('error', `${kind === 'refund' ? 'Refund' : 'Confirmation'} email not queued (${errorName(err)})`, {
       ...base,

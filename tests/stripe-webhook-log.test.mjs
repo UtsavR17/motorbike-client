@@ -52,6 +52,8 @@ function deps(over = {}) {
     captureChargeDetails: async () => {},
     findOrderByPaymentIntent: async () => null,
     saveRefund: async () => {},
+    isPending: async () => true,
+    refundReason: async (_pi, wasPending) => (wasPending ? 'sold_out' : 'cancelled'),
     scheduleOrderEmail: () => {},
     log: (level, message, fields) => calls.logs.push({ level, message, fields }),
     ...over,

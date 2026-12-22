@@ -183,6 +183,12 @@ stripe checkout sessions expire cs_test_...
 stripe events resend evt_...
 ```
 
+**Cancelling an unpaid order.** The order is cancelled in the database first; then, after the
+response, its open Checkout Session is expired so the payment page stops taking money
+(`src/lib/checkout/cancel-order.ts`). If Stripe is down the order is still cancelled: the page
+closes by itself after 30 minutes and a payment made in the meantime is refunded by the webhook.
+Starting a new reservation for the same motorcycle closes the page of the earlier attempt.
+
 **Status right after payment.** Do not assume a freshly paid order is `Paid`. With the Task 66
 database trigger, store pickup becomes `Ready for Pickup` and home delivery under Rs 5,000
 becomes `Out for Delivery` in the same transaction as the payment; home delivery of Rs 5,000 or
@@ -241,8 +247,8 @@ the app never sets `receipt_email`, so this is the only receipt email in live mo
 
 A second email, "Refund for order ORD-000091" (or "Refund of your deposit for ..."), is sent
 **once per order** when a refund is first recorded: a refund from the Stripe Dashboard
-(`charge.refunded`), or the automatic full refund when an item sold out or the motorcycle
-was no longer available while the customer was paying. Later partial refunds of the same
+(`charge.refunded`), or the automatic full refund when an item sold out, the motorcycle was no
+longer available, or the order was cancelled before the payment completed. Later partial refunds of the same
 order update the order page and the invoice but send no further email.
 
 Setup (Gmail):
