@@ -54,6 +54,26 @@ export async function getMyOrderItems(orderId: number): Promise<MyOrderItem[]> {
   }));
 }
 
+/**
+ * Ids of the customer's newest cancelled reservations, whose payment pages may still be open.
+ * Never throws: an empty list only means those pages close by themselves.
+ */
+export async function listMyCancelledReservationIds(): Promise<number[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('my_orders')
+    .select('order_id')
+    .eq('order_type', 'Reservation')
+    .eq('status', 'Cancelled')
+    .order('order_id', { ascending: false })
+    .limit(20);
+  if (error) {
+    console.error(`[orders] cancelled reservations not read: ${error.code ?? 'unknown'}`);
+    return [];
+  }
+  return ((data ?? []) as { order_id: number }[]).map((r) => r.order_id);
+}
+
 /** Cancels the customer's own Pending Payment order. True when it was cancelled. */
 export async function cancelMyPendingOrder(orderId: number): Promise<boolean> {
   const supabase = await createClient();

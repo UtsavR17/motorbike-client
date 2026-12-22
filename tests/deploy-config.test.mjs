@@ -149,6 +149,6 @@ describe('no hardcoded localhost in production code', () => {
     assert.match(read('src/lib/stripe/server.ts'), /cancel_url: `\$\{SITE_URL\}\/checkout\/cancelled/);
     assert.match(read('src/lib/actions/auth.ts'), /const CALLBACK_URL = `\$\{SITE_URL\}\/auth\/callback`;/);
     assert.match(read('src/app/auth/callback/route.ts'), /NextResponse\.redirect\(new URL\(path, SITE_URL\)\)/);
-    assert.match(read('src/app/api/stripe/webhook/order-email.ts'), /composeOrderEmail\(type, view, items, buyer, SITE_URL\)/);
+    assert.match(read('src/app/api/stripe/webhook/order-email.ts'), /composeOrderEmail\(type, view, items, buyer, SITE_URL, refundReason\)/);
   });
 });

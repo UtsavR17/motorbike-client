@@ -254,6 +254,8 @@ function fakeDeps(over = {}) {
         if (refundedAt) order.refundedAt = refundedAt;
       }
     },
+    isPending: async () => true,
+    refundReason: async (_pi, wasPending) => (wasPending ? 'sold_out' : 'cancelled'),
     scheduleOrderEmail: () => {},
     log: (level, message, fields) => calls.logs.push({ level, message, fields }),
     ...over,

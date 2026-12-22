@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from 'next/server';
 import { currencyConfig, expectedChargeMinor } from '@/lib/commerce/money';
 import { toNumber } from '@/lib/format';
 import { chargeDetailsFrom, chargeDetailsUpdate, hasChargeDetails } from '@/lib/stripe/charge-details';
+import { REFUND_REASON_KEY, refundReasonFrom } from '@/lib/stripe/refund-reason';
 import { getStripe } from '@/lib/stripe/server';
 import {
   handleStripeWebhook,
@@ -56,6 +57,20 @@ function deps(): WebhookDeps {
         items,
         config,
       );
+    },
+
+    async isPending(orderId) {
+      const { data, error } = await admin.from('Online_Order').select('Status').eq('OrderID', orderId).maybeSingle();
+      if (error) throw new Error(`order status read failed: ${error.code ?? 'unknown'}`);
+      return (data as { Status: string } | null)?.Status === 'Pending Payment';
+    },
+
+    async refundReason(paymentIntentId, wasPending) {
+      // Wording only: a short limit, so it never delays the refund for long.
+      const quick = { timeout: 5000, maxNetworkRetries: 1 };
+      if (!wasPending) return refundReasonFrom((await stripe.paymentIntents.retrieve(paymentIntentId, {}, quick)).metadata);
+      await stripe.paymentIntents.update(paymentIntentId, { metadata: { [REFUND_REASON_KEY]: 'sold_out' } }, quick);
+      return 'sold_out';
     },
 
     async finalize(orderId, sessionId, paymentIntentId) {
@@ -142,12 +157,12 @@ function deps(): WebhookDeps {
       if (error) throw new Error(`refund update failed: ${error.code ?? 'unknown'}`);
     },
 
-    scheduleOrderEmail(orderId, kind, eventId) {
+    scheduleOrderEmail(orderId, kind, eventId, reason) {
       // Runs after the response is sent; the status code never depends on it.
       after(async () => {
         try {
           const type = kind === 'refund' ? 'refund_issued' : await confirmationTypeOf(admin, orderId);
-          await sendOrderEmailOnce({ orderId, type, eventId }, orderEmailDeps(admin, emailLogLine));
+          await sendOrderEmailOnce({ orderId, type, eventId }, orderEmailDeps(admin, emailLogLine, reason));
         } catch (err) {
           emailLogLine('error', 'Email task failed', {
             event: eventId,

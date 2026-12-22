@@ -5,6 +5,7 @@
 
 import type { MyOrder, MyOrderItem } from '@/lib/orders/my-order';
 import { buildOrderDocument, type DocumentBuyer } from '@/lib/orders/documents';
+import type { RefundReason } from '@/lib/stripe/refund-reason';
 import { errorDetail, type EmailErrorDetail } from './smtp';
 import { confirmationEmail, refundEmail, type EmailMessage, type OrderEmailType } from './templates';
 
@@ -16,10 +17,11 @@ export function composeOrderEmail(
   items: MyOrderItem[],
   buyer: DocumentBuyer,
   siteUrl: string,
+  refundReason?: RefundReason,
 ): ComposeResult {
   try {
     const doc = buildOrderDocument(order, items, buyer);
-    const ctx = { firstName: buyer.firstName, siteUrl };
+    const ctx = { firstName: buyer.firstName, siteUrl, refundReason };
     return { message: type === 'refund_issued' ? refundEmail(doc, ctx) : confirmationEmail(doc, ctx) };
   } catch (err) {
     return { error: 'render_failed', detail: errorDetail(err) };

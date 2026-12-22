@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CircleSlash } from 'lucide-react';
-import { cancelMyPendingOrder } from '@/lib/account/orders';
 import { requireCustomer } from '@/lib/auth/session';
+import { cancelPendingOrder } from '@/lib/checkout/cancel-order';
 import { orderIdSchema } from '@/lib/checkout/validation';
 import type { SearchParams } from '@/lib/params';
 
@@ -17,7 +17,7 @@ export default async function CheckoutCancelledPage({ searchParams }: { searchPa
   // Cancels only the signed-in customer's own order, and only while it awaits payment.
   // Invalid or foreign ids are ignored (the database function returns false).
   const parsed = orderIdSchema.safeParse(typeof sp.order === 'string' ? sp.order : '');
-  if (parsed.success) await cancelMyPendingOrder(parsed.data);
+  if (parsed.success) await cancelPendingOrder(parsed.data);
 
   return (
     <div className="container-page flex justify-center py-16">

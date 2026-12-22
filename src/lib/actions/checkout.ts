@@ -1,9 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { cancelMyPendingOrder } from '@/lib/account/orders';
 import { requireCustomer } from '@/lib/auth/session';
 import { fieldErrorsFrom, readForm } from '@/lib/auth/validation';
+import { cancelPendingOrder } from '@/lib/checkout/cancel-order';
 import { mapCreateOrderError } from '@/lib/checkout/errors';
 import { checkoutSchema, orderIdSchema } from '@/lib/checkout/validation';
 import { toNumber } from '@/lib/format';
@@ -76,7 +76,7 @@ export async function startCheckoutAction(_prev: FormState, formData: FormData):
   }
 
   if (!sessionUrl) {
-    await cancelMyPendingOrder(order.order_id);
+    await cancelPendingOrder(order.order_id);
     return errorState(values, {
       message: 'We could not open the payment page right now. Nothing was charged; please try again in a moment.',
     });
@@ -89,6 +89,6 @@ export async function cancelOrderAction(formData: FormData): Promise<void> {
   await requireCustomer('/account/orders');
   const parsed = orderIdSchema.safeParse(formData.get('orderId'));
   if (!parsed.success) redirect('/account/orders');
-  const cancelled = await cancelMyPendingOrder(parsed.data);
+  const cancelled = await cancelPendingOrder(parsed.data);
   redirect(`/account/orders/${parsed.data}?notice=${cancelled ? 'order-cancelled' : 'order-not-cancelled'}`);
 }
