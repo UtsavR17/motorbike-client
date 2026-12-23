@@ -42,6 +42,10 @@ export const MAX_LINE_QTY = 10;
 export const MAX_CART_LINES = 20;
 // How long a Stripe Checkout Session stays open (Stripe allows 30 minutes to 24 hours).
 export const CHECKOUT_SESSION_MINUTES = 30;
+// Appointment bills with less than this left (Rs.) are paid at the dealership: Stripe refuses card
+// payments under about USD 0.50. The smallest part payment (Rs 500) is set in the database, in
+// get_my_appointment_bill.
+export const ONLINE_BILL_FLOOR = 25;
 // Order ids are shown as ORD-000123.
 export const ORDER_ID_PREFIX = 'ORD-';
 

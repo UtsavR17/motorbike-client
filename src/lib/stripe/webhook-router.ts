@@ -11,6 +11,8 @@
 // there is logged and never changes the response, because the order is already paid), and
 // charge.refunded events record the refunded total on the order (amounts only ever go up).
 
+import { isBillPayment } from './bill-session';
+import { handleBillSession, type BillDeps } from './bill-webhook';
 import type { RefundReason } from './refund-reason';
 import { nextRefund, refundedAmountMur, refundPaymentIntentId, type RefundedChargeLike } from './charge-details';
 
@@ -23,6 +25,7 @@ export interface SessionLike {
   amount_total?: number | null;
   currency?: string | null;
   payment_intent?: string | { id: string } | null;
+  metadata?: Record<string, string> | null;
 }
 
 export interface EventLike {
@@ -88,6 +91,8 @@ export interface WebhookDeps {
    * once per order and email type is enforced by the email log (lib/email/send-once.ts).
    */
   scheduleOrderEmail(orderId: number, kind: 'confirmation' | 'refund', eventId: string, reason?: RefundReason): void;
+  /** Appointment bill payments (Task 67); never used for orders and reservations. */
+  bill: BillDeps;
   /** Charge currency in use (for example "mur"). */
   currency: string;
   /** Logs ids, types and reason codes only, never bodies, keys or card data. */
@@ -133,7 +138,9 @@ export type WebhookReason =
   | 'refund_amount_invalid'
   | 'refund_unchanged'
   | 'refund_reason_unavailable'
-  | 'email_schedule_failed';
+  | 'email_schedule_failed'
+  | 'bill_note_failed'
+  | 'bill_refund';
 
 /** Permanent errors from finalize_online_order: retrying will not help. */
 const PERMANENT: { token: string; reason: WebhookReason }[] = [
@@ -301,6 +308,15 @@ function eventTime(event: EventLike): string {
 /** charge.refunded: full or partial refunds, from the Dashboard or the automatic oversell refund. */
 async function recordRefund(event: EventLike, charge: RefundedChargeLike, deps: WebhookDeps): Promise<WebhookResult> {
   const base = { event: event.id, type: event.type };
+  if (isBillPayment(charge as { metadata?: Record<string, string> | null })) {
+    // The Payment table has no refund field, so the payment row (if there is one) stays as it is.
+    deps.log('info', 'Refund of an appointment bill payment: nothing to record, any Payment row is unchanged', {
+      ...base,
+      order: null,
+      reason: 'bill_refund',
+    });
+    return { status: 200, outcome: 'ignored' };
+  }
   const paymentIntent = refundPaymentIntentId(charge);
   if (!paymentIntent) {
     deps.log('error', 'Refunded charge without a payment intent: ignored', { ...base, order: null, reason: 'payment_intent_missing' });
@@ -363,6 +379,9 @@ export async function handleStripeWebhook(
 
   try {
     const session = event.data.object as SessionLike;
+    if (event.type.startsWith('checkout.session.') && isBillPayment(session)) {
+      return await handleBillSession(event, session, deps);
+    }
     switch (event.type) {
       case 'checkout.session.completed':
         // Delayed methods complete later with async_payment_succeeded.

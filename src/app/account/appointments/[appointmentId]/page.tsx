@@ -4,12 +4,14 @@ import { notFound } from 'next/navigation';
 import { CheckCircle2, Phone, Store, UserCheck, UserRoundSearch } from 'lucide-react';
 import { appointmentBikeText } from '@/components/appointments/AppointmentCard';
 import { AppointmentStatusBadge } from '@/components/appointments/AppointmentStatusBadge';
+import { BillPaymentForm } from '@/components/appointments/BillPaymentForm';
 import { CancelAppointmentButton } from '@/components/appointments/CancelAppointmentButton';
 import { Notice } from '@/components/forms/FormMessage';
 import { Breadcrumbs } from '@/components/ui/PageIntro';
 import { APPOINTMENT_CANCEL_LEAD_HOURS, SHOP_PHONE, WORKSHOP_HOURS_TEXT } from '@/config/shop';
-import { getAppointmentParts, getAppointmentServices, getMyAppointment } from '@/lib/account/appointments';
+import { getAppointmentParts, getAppointmentServices, getMyAppointment, getMyAppointmentBill } from '@/lib/account/appointments';
 import { noticeText } from '@/lib/account/notices';
+import { canPayOnline } from '@/lib/appointments/bill';
 import { appointmentStatusExplanation } from '@/lib/appointments/status';
 import { canCancelAppointment, slotLabel } from '@/lib/appointments/time';
 import { appointmentIdSchema } from '@/lib/appointments/validation';
@@ -33,14 +35,22 @@ export default async function AppointmentDetailPage({
   // my_appointments only returns the signed-in customer's appointments: anyone else's id is a 404.
   const a = await getMyAppointment(parsed.data);
   if (!a) notFound();
-  const [services, parts] = await Promise.all([getAppointmentServices(a.id), getAppointmentParts(a.id)]);
+  const [services, parts, bill] = await Promise.all([
+    getAppointmentServices(a.id),
+    getAppointmentParts(a.id),
+    // The page still works without the bill; only online payment is then unavailable.
+    getMyAppointmentBill(a.id).catch(() => null),
+  ]);
   const sp = await searchParams;
   const notice = noticeText(sp.notice);
   const booked = sp.booked === '1';
 
   const when = `${formatDate(a.date) ?? a.date}, ${slotLabel(a.time)}`;
   const servicesTotal = services.reduce((sum, s) => sum + s.unitCost * s.quantity, 0);
-  const balance = Math.round((a.total - a.amountPaid) * 100) / 100;
+  const total = bill?.total ?? a.total;
+  const paid = bill?.paid ?? a.amountPaid;
+  const balance = bill?.balance ?? Math.max(Math.round((a.total - a.amountPaid) * 100) / 100, 0);
+  const payOnline = bill !== null && canPayOnline(bill);
   const cancellable = canCancelAppointment(a.date, a.time, a.status);
   const active = a.status === 'Pending' || a.status === 'Confirmed';
 
@@ -175,18 +185,45 @@ export default async function AppointmentDetailPage({
         <dl className="mt-3 space-y-2 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-ink-muted">Total (services and parts)</dt>
-            <dd className="font-semibold">{formatMoney(a.total)}</dd>
+            <dd className="font-semibold">{formatMoney(total)}</dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-ink-muted">Amount paid</dt>
-            <dd className="font-semibold">{formatMoney(a.amountPaid)}</dd>
+            <dd className="font-semibold">{formatMoney(paid)}</dd>
           </div>
           <div className="flex justify-between gap-3 border-t border-line pt-2 text-base">
             <dt className="font-semibold">Balance due</dt>
-            <dd className="font-bold">{formatMoney(Math.max(balance, 0))}</dd>
+            <dd className="font-bold">{formatMoney(balance)}</dd>
           </div>
         </dl>
-        <p className="mt-3 text-sm text-ink-muted">Payment is made at the dealership.</p>
+        {bill && bill.payments.length > 0 && (
+          <div className="mt-4 border-t border-line pt-4 text-sm">
+            <h3 className="font-semibold">Payments received</h3>
+            <ul className="mt-2 space-y-1.5">
+              {bill.payments.map((p, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  <span className="text-ink-muted">
+                    {formatDate(p.date) ?? p.date}, {p.type.toLowerCase()} ({p.method.toLowerCase()})
+                  </span>
+                  <span className="font-semibold">{formatMoney(p.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {payOnline ? (
+          <BillPaymentForm appointmentId={a.id} balance={bill.balance} minAmount={bill.minAmount} />
+        ) : (
+          <p className="mt-3 text-sm text-ink-muted">
+            {a.status === 'Completed'
+              ? balance > 0
+                ? 'Please pay this balance at the dealership.'
+                : 'Nothing left to pay.'
+              : active || a.status === 'In Progress'
+                ? 'You can pay online or at the dealership once the work is completed.'
+                : 'No payment is needed.'}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="contact-heading" className="card flex gap-3 p-5 text-sm">

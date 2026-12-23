@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { CHECKOUT_SESSION_MINUTES } from '@/config/shop';
 import { SITE_URL } from '@/lib/auth/config';
 import { currencyConfig, toMinorUnits } from '@/lib/commerce/money';
+import { billClientReference, billMetadata } from '@/lib/stripe/bill-session';
 import type { ExpireDeps } from '@/lib/stripe/expire-sessions';
 
 // Test mode only. The SDK's default API version is used (not pinned here).
@@ -65,6 +66,36 @@ export async function createCheckoutSession(input: {
   });
 }
 
+/** Hosted Checkout Session for all or part of an appointment bill (one line, amount in MUR). */
+export async function createBillSession(input: {
+  appointmentId: number;
+  amount: number;
+  email: string | null;
+}): Promise<Stripe.Checkout.Session> {
+  const config = currencyConfig();
+  const metadata = billMetadata(input);
+  return getStripe().checkout.sessions.create({
+    mode: 'payment',
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: config.currency,
+          unit_amount: toMinorUnits(input.amount, config),
+          product_data: { name: `Workshop bill, appointment ${input.appointmentId}` },
+        },
+      },
+    ],
+    client_reference_id: billClientReference(input.appointmentId),
+    metadata,
+    payment_intent_data: { metadata },
+    ...(input.email ? { customer_email: input.email } : {}),
+    success_url: `${SITE_URL}/checkout/bill/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${SITE_URL}/checkout/bill/cancelled?appointment=${input.appointmentId}`,
+    expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60,
+  });
+}
+
 /** Ids and error names only. */
 export const logCheckout: ExpireDeps['log'] = (level, message, fields) => {
   const line = `[checkout] ${message} ${JSON.stringify(fields)}`;
@@ -94,6 +125,15 @@ export function expireSessionDeps(): ExpireDeps {
 export async function retrieveCheckoutSession(sessionId: string): Promise<Stripe.Checkout.Session | null> {
   try {
     return await getStripe().checkout.sessions.retrieve(sessionId, { expand: ['payment_intent'] });
+  } catch {
+    return null;
+  }
+}
+
+/** A Checkout Session with its PaymentIntent and charge (bill success page); null when unknown. */
+export async function retrieveBillSession(sessionId: string): Promise<Stripe.Checkout.Session | null> {
+  try {
+    return await getStripe().checkout.sessions.retrieve(sessionId, { expand: ['payment_intent.latest_charge'] });
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 import { after, NextResponse, type NextRequest } from 'next/server';
-import { currencyConfig, expectedChargeMinor } from '@/lib/commerce/money';
+import { currencyConfig, expectedChargeMinor, toMinorUnits } from '@/lib/commerce/money';
 import { toNumber } from '@/lib/format';
+import { BILL_RECORDED, BILL_STATUS_KEY } from '@/lib/stripe/bill-session';
 import { chargeDetailsFrom, chargeDetailsUpdate, hasChargeDetails } from '@/lib/stripe/charge-details';
 import { REFUND_REASON_KEY, refundReasonFrom } from '@/lib/stripe/refund-reason';
 import { getStripe } from '@/lib/stripe/server';
@@ -13,6 +14,7 @@ import {
 import { createAdminClient } from '@/lib/supabase/admin';
 import { failureFields, sendOrderEmailOnce } from '@/lib/email/send-once';
 import { errorDetail } from '@/lib/email/smtp';
+import { sendBillEmail } from './bill-email';
 import { confirmationTypeOf, orderEmailDeps } from './order-email';
 
 // Stripe webhook: the only place that confirms payment. Node runtime for the Stripe SDK.
@@ -173,6 +175,63 @@ function deps(): WebhookDeps {
           });
         }
       });
+    },
+
+    bill: {
+      toMinor: (amount) => toMinorUnits(amount, config),
+
+      async isRefunded(paymentIntentId) {
+        const intent = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] });
+        const charge = intent.latest_charge;
+        if (!charge || typeof charge === 'string') throw new Error('no charge on the payment intent');
+        return charge.amount_refunded > 0;
+      },
+
+      async record(appointmentId, amount, paymentIntentId) {
+        const { data, error } = await admin.rpc('record_online_bill_payment', {
+          p_bill_type: 'Appointment',
+          p_bill_id: appointmentId,
+          p_amount: amount,
+          p_payment_intent: paymentIntentId,
+        });
+        if (error) throw new Error(`record_online_bill_payment: ${error.message ?? error.code ?? 'unknown'}`);
+        if (data !== 'paid' && data !== 'already_paid' && data !== 'refund_required') {
+          throw new Error('record_online_bill_payment: unexpected answer');
+        }
+        return data;
+      },
+
+      async refund(paymentIntentId, appointmentId) {
+        const refund = await stripe.refunds.create(
+          { payment_intent: paymentIntentId, metadata: { appointment_id: String(appointmentId) } },
+          { idempotencyKey: `refund-bill-${paymentIntentId}` },
+        );
+        return refund.lastResponse?.headers?.['idempotent-replayed'] !== 'true';
+      },
+
+      scheduleEmail(kind, appointmentId, amount, eventId) {
+        after(async () => {
+          try {
+            await sendBillEmail(admin, { appointmentId, amount, kind, eventId }, emailLogLine);
+          } catch (err) {
+            emailLogLine('error', 'Email task failed', {
+              event: eventId,
+              appointment: appointmentId,
+              email: `bill_${kind}`,
+              ...failureFields('unknown', errorDetail(err)),
+              reason: 'email_task_failed',
+            });
+          }
+        });
+      },
+
+      async markRecorded(paymentIntentId) {
+        await stripe.paymentIntents.update(
+          paymentIntentId,
+          { metadata: { [BILL_STATUS_KEY]: BILL_RECORDED } },
+          { timeout: 5000, maxNetworkRetries: 1 },
+        );
+      },
     },
 
     log: logLine,

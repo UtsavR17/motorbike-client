@@ -67,34 +67,20 @@ export function failureFields(code: EmailFailureCode, detail: EmailErrorDetail |
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export async function sendOrderEmailOnce(
-  input: { orderId: number; type: OrderEmailType; eventId: string },
-  deps: SendOnceDeps,
-): Promise<SendOnceOutcome> {
-  const base = { event: input.eventId, order: input.orderId, email: input.type };
-
-  let emailId: number | null;
-  try {
-    emailId = await deps.claim(input.orderId, input.type);
-  } catch (err) {
-    // Without a claim we cannot guarantee "once", so nothing is sent.
-    deps.log('error', 'Email not sent: the email log could not be claimed', {
-      ...base,
-      ...failureFields('unknown', errorDetail(err)),
-      reason: 'email_claim_failed',
-    });
-    return 'claim_failed';
-  }
-  if (emailId === null) {
-    deps.log('info', 'Email already claimed for this order: not sent again', { ...base, reason: 'email_already_claimed' });
-    return 'already_claimed';
-  }
-
+/**
+ * Builds and sends one email, with the single safe retry. Never throws. Whether the email may be
+ * sent at all (at most once) is decided by the caller.
+ */
+export async function deliverWithRetry(
+  prepare: () => Promise<PreparedEmail | PrepareFailure>,
+  deps: Pick<SendOnceDeps, 'deliver' | 'log' | 'sleep'>,
+  base: LogFields,
+): Promise<{ result: DeliveryResult; attempts: number }> {
   let outcome: DeliveryResult | null = null;
   let attempts = 0;
   let prepared: PreparedEmail | PrepareFailure | null = null;
   try {
-    prepared = await deps.prepare(input.orderId, input.type);
+    prepared = await prepare();
   } catch (err) {
     outcome = { ok: false, code: 'unknown', detail: errorDetail(err) };
   }
@@ -121,6 +107,33 @@ export async function sendOrderEmailOnce(
     }
   }
   const result: DeliveryResult = outcome ?? { ok: false, code: 'unknown', detail: null };
+  return { result, attempts };
+}
+
+export async function sendOrderEmailOnce(
+  input: { orderId: number; type: OrderEmailType; eventId: string },
+  deps: SendOnceDeps,
+): Promise<SendOnceOutcome> {
+  const base = { event: input.eventId, order: input.orderId, email: input.type };
+
+  let emailId: number | null;
+  try {
+    emailId = await deps.claim(input.orderId, input.type);
+  } catch (err) {
+    // Without a claim we cannot guarantee "once", so nothing is sent.
+    deps.log('error', 'Email not sent: the email log could not be claimed', {
+      ...base,
+      ...failureFields('unknown', errorDetail(err)),
+      reason: 'email_claim_failed',
+    });
+    return 'claim_failed';
+  }
+  if (emailId === null) {
+    deps.log('info', 'Email already claimed for this order: not sent again', { ...base, reason: 'email_already_claimed' });
+    return 'already_claimed';
+  }
+
+  const { result, attempts } = await deliverWithRetry(() => deps.prepare(input.orderId, input.type), deps, base);
 
   try {
     await deps.record(emailId, result.ok ? result : { ...result, code: failureCode(result.code) }, Math.max(attempts, 1));

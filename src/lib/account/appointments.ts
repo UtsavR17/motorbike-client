@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { parseBill, type AppointmentBill } from '@/lib/appointments/bill';
 import { normalizeTime } from '@/lib/appointments/time';
 import { toNumber } from '@/lib/format';
 import { createClient } from '@/lib/supabase/server';
@@ -101,6 +102,18 @@ export async function getMyAppointment(appointmentId: number): Promise<MyAppoint
     .maybeSingle();
   if (error) fail('read', error.code);
   return data ? toAppointment(data as AppointmentRow) : null;
+}
+
+/**
+ * Total, paid, balance and payments of the customer's own appointment, computed by the database.
+ * Null for an unknown appointment and for another customer's. Throws when it cannot be read.
+ */
+export async function getMyAppointmentBill(appointmentId: number): Promise<AppointmentBill | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('get_my_appointment_bill', { p_appointment_id: appointmentId });
+  if (error) fail('bill', error.code);
+  if (data === null) return null;
+  return parseBill(data) ?? fail('bill', 'unreadable');
 }
 
 export async function getAppointmentServices(appointmentId: number): Promise<AppointmentServiceLine[]> {

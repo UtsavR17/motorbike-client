@@ -179,6 +179,15 @@ export function cancellationText(order: MyOrder): string {
   return `${what}. Nothing was charged. If a ${payment} was taken, the refund appears on your card within a few working days.`;
 }
 
+export function sellerDetails(): OrderDocument['seller'] {
+  return {
+    name: `${BUSINESS.legalName} (${SHOP_NAME})`,
+    lines: [...BUSINESS.addressLines, `Phone ${BUSINESS.phone}`, BUSINESS.email],
+    brn: BUSINESS.brn,
+    vatNote: VAT_NOTE,
+  };
+}
+
 export function buildOrderDocument(order: MyOrder, items: MyOrderItem[], buyer: DocumentBuyer): OrderDocument {
   const reservation = order.orderType === 'Reservation';
   const lines: DocumentLine[] = reservation
@@ -216,12 +225,7 @@ export function buildOrderDocument(order: MyOrder, items: MyOrderItem[], buyer: 
     issueDate: dateOf(order.paidAt),
     paidAtText: formatDateTimeMauritius(order.paidAt),
     placedOn: formatDate(order.date),
-    seller: {
-      name: `${BUSINESS.legalName} (${SHOP_NAME})`,
-      lines: [...BUSINESS.addressLines, `Phone ${BUSINESS.phone}`, BUSINESS.email],
-      brn: BUSINESS.brn,
-      vatNote: VAT_NOTE,
-    },
+    seller: sellerDetails(),
     buyer: { name: `${buyer.firstName} ${buyer.lastName}`.trim(), lines: buyerLines },
     lines,
     subtotal,

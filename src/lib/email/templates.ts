@@ -57,7 +57,7 @@ export function headerText(value: unknown): string {
 }
 
 /** Text for the plain part: no control characters except the line breaks we add. */
-function plain(value: unknown): string {
+export function plain(value: unknown): string {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
 }
 
@@ -86,7 +86,7 @@ export function orderLinks(doc: OrderDocument, siteUrl: string): OrderLinks {
 
 /* --------------------------------- HTML parts -------------------------------- */
 
-function button(href: string, label: string, primary = false): string {
+export function button(href: string, label: string, primary = false): string {
   const colours = primary ? `background:${ORANGE};color:${NAVY};` : `background:${NAVY};color:#ffffff;`;
   return `<a href="${escapeHtml(href)}" style="display:inline-block;margin:4px 8px 4px 0;padding:10px 18px;border-radius:6px;${colours}${FONT}font-size:14px;font-weight:bold;text-decoration:none;">${escapeHtml(label)}</a>`;
 }
@@ -120,12 +120,15 @@ function itemsTable(doc: OrderDocument): string {
   );
 }
 
-function infoBox(title: string, lines: string[]): string {
+export function infoBox(title: string, lines: string[]): string {
   const body = lines.map((l) => `<p style="margin:2px 0;${FONT}font-size:14px;">${escapeHtml(l)}</p>`).join('');
   return `<div style="margin:16px 0;padding:12px 16px;background:${PAGE};border-radius:6px;"><p style="margin:0 0 4px;${FONT}font-size:12px;font-weight:bold;letter-spacing:0.5px;text-transform:uppercase;color:${MUTED};">${escapeHtml(title)}</p>${body}</div>`;
 }
 
-function layout(heading: string, intro: string, content: string, doc: OrderDocument): string {
+type Seller = Pick<OrderDocument, 'seller'>;
+
+/** `about`: what in the customer's account the email is about. */
+export function layout(heading: string, intro: string, content: string, doc: Seller, about = 'an order'): string {
   const seller = [doc.seller.name, ...doc.seller.lines, `BRN ${doc.seller.brn}`].map(escapeHtml).join('<br>');
   return [
     '<!DOCTYPE html>',
@@ -141,7 +144,7 @@ function layout(heading: string, intro: string, content: string, doc: OrderDocum
     `<p style="margin:0 0 12px;${FONT}font-size:15px;line-height:1.5;">${intro}</p>`,
     content,
     `</td></tr>`,
-    `<tr><td style="padding:16px 24px;border-top:1px solid ${LINE};${FONT}font-size:12px;line-height:1.5;color:${MUTED};">${seller}<br>${escapeHtml(doc.seller.vatNote)}<br>You receive this email because of an order in your ${escapeHtml(SHOP_NAME)} account.</td></tr>`,
+    `<tr><td style="padding:16px 24px;border-top:1px solid ${LINE};${FONT}font-size:12px;line-height:1.5;color:${MUTED};">${seller}<br>${escapeHtml(doc.seller.vatNote)}<br>You receive this email because of ${about} in your ${escapeHtml(SHOP_NAME)} account.</td></tr>`,
     '</table></td></tr></table></body></html>',
   ].join('');
 }
@@ -164,7 +167,7 @@ function linkLines(links: OrderLinks, doc: OrderDocument): string[] {
   ];
 }
 
-function sellerLines(doc: OrderDocument): string[] {
+export function sellerLines(doc: Seller): string[] {
   return [doc.seller.name, ...doc.seller.lines, `BRN ${doc.seller.brn}`, doc.seller.vatNote].map(plain);
 }
 
