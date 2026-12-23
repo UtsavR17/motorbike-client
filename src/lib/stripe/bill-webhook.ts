@@ -1,0 +1,88 @@
+// Webhook handling for appointment bill payments (Task 67). Pure, like webhook-router.ts, which
+// verifies the signature and then hands bill sessions over: order code never sees them.
+//
+// The database decides: record_online_bill_payment locks the appointment, records each
+// PaymentIntent once, and answers refund_required when the amount is more than the balance.
+
+import { billReferenceFrom } from './bill-session';
+import { paymentIntentIdFrom, type EventLike, type FinalizeResult, type SessionLike, type WebhookReason, type WebhookResult } from './webhook-router';
+
+export interface BillDeps {
+  /** MUR amount to minor units of the charge currency. */
+  toMinor(amount: number): number;
+  /**
+   * Was any part of this payment refunded? Asked before recording, because nothing in the
+   * database remembers a refund: without it, an event sent again later could record a payment
+   * whose money already went back.
+   */
+  isRefunded(paymentIntentId: string): Promise<boolean>;
+  record(appointmentId: number, amount: number, paymentIntentId: string): Promise<FinalizeResult>;
+  /** Full refund, at most once per payment intent. */
+  refund(paymentIntentId: string, appointmentId: number): Promise<void>;
+  /** Notes on the payment intent that the payment was recorded (for the success page only). */
+  markRecorded(paymentIntentId: string): Promise<void>;
+}
+
+/** Errors that a retry cannot fix. */
+const PERMANENT = ['UNKNOWN_BILL_TYPE', 'INVALID_AMOUNT', 'INVALID_PAYMENT_INTENT', 'PAYMENT_INTENT_IN_USE'];
+
+type Log = (level: 'info' | 'error', message: string, fields: Record<string, string | number | null>) => void;
+
+export async function handleBillSession(
+  event: EventLike,
+  session: SessionLike,
+  deps: { bill: BillDeps; currency: string; log: Log },
+): Promise<WebhookResult> {
+  const bill = billReferenceFrom(session);
+  const base = { event: event.id, type: event.type, order: null, appointment: bill?.appointmentId ?? null };
+
+  if (event.type === 'checkout.session.expired' || event.type === 'checkout.session.async_payment_failed') {
+    deps.log('info', 'Bill payment page ended without payment: nothing to undo', base);
+    return { status: 200, outcome: 'ignored' };
+  }
+  if (event.type === 'checkout.session.completed' && session.payment_status !== 'paid') {
+    deps.log('info', 'Bill checkout completed but not paid yet: ignored', { ...base, reason: 'not_paid' });
+    return { status: 200, outcome: 'ignored_unpaid' };
+  }
+
+  const review = (reason: WebhookReason, detail: string): WebhookResult => {
+    deps.log('error', `Bill payment not recorded (${detail}): manual review needed`, { ...base, reason });
+    return { status: 200, outcome: 'manual_review' };
+  };
+  if (!bill) return review('order_ref_invalid', 'no usable appointment or amount');
+  const paymentIntent = paymentIntentIdFrom(session);
+  if (!paymentIntent) return review('payment_intent_missing', 'no payment intent');
+  if ((session.currency ?? '').toLowerCase() !== deps.currency.toLowerCase()) return review('currency_mismatch', 'currency');
+  if (session.amount_total !== deps.bill.toMinor(bill.amount)) return review('amount_mismatch', 'amount');
+
+  if (await deps.bill.isRefunded(paymentIntent)) {
+    deps.log('info', 'Bill payment was already refunded: nothing recorded', { ...base, reason: 'refund_unchanged' });
+    return { status: 200, outcome: 'refund_unchanged' };
+  }
+
+  let result: FinalizeResult;
+  try {
+    result = await deps.bill.record(bill.appointmentId, bill.amount, paymentIntent);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const token = PERMANENT.find((t) => message.includes(t));
+    if (token) return review('processing_error', token);
+    throw err;
+  }
+
+  if (result === 'refund_required') {
+    await deps.bill.refund(paymentIntent, bill.appointmentId);
+    deps.log('info', 'Bill payment is more than the balance, or the bill is no longer payable: refunded in full', base);
+    return { status: 200, outcome: 'refunded' };
+  }
+  try {
+    await deps.bill.markRecorded(paymentIntent);
+  } catch (err) {
+    deps.log('error', `Bill payment recorded, but not noted on Stripe (${err instanceof Error ? err.name : 'error'})`, {
+      ...base,
+      reason: 'bill_note_failed',
+    });
+  }
+  deps.log('info', result === 'paid' ? 'Bill payment recorded' : 'Bill payment already recorded (duplicate event)', base);
+  return { status: 200, outcome: result === 'paid' ? 'finalized' : 'already_paid' };
+}

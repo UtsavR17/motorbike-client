@@ -207,6 +207,17 @@ order's `TotalAmount` (parts orders are still checked against their items). It t
 and sets the visit-by date (payment date + 7 days). If another customer reserved the unit
 first, the deposit is refunded automatically. Cancellations are handled by the dealership.
 
+**Paying an appointment bill.** A customer can pay the balance of their own Completed appointment
+from the appointment page: any amount from Rs 500, or the whole balance when less is left. The
+browser sends only the appointment id and the amount; the total, the balance and the minimum come
+from `get_my_appointment_bill`. The session carries `payment_for=appointment_bill` in its metadata
+and never an order id, so order code does not see it. The webhook records the payment through
+`record_online_bill_payment`, once per PaymentIntent. If the amount is now more than the balance
+(for example cash was taken at the counter), nothing is recorded and the payment is refunded in
+full. A refund made later in the Stripe Dashboard does not change the recorded payment. Balances
+under Rs 25 are paid at the dealership (Stripe refuses such small card payments). SQL:
+`docs/Task67_Schema_Changes.sql`, tested by `tests/sql/task67_sql_check.mjs`.
+
 **Card, receipt and refund details.** After a payment is confirmed the webhook reads the
 PaymentIntent's latest charge and stores the card brand and last four digits, the charge id
 and Stripe's receipt link on the order (never the full card number). Refunds made later in
@@ -433,7 +444,8 @@ Signed-in customers (role `authenticated`, under RLS):
   `bike_description` and `bike_price` (never the VIN).
 - Appointments: views `my_appointments`, `my_appointment_services` and `my_appointment_parts`
   (no employee or audit columns); functions `get_appointment_slots(p_from, p_to)` (counts
-  only), `create_my_appointment(...)` and `cancel_my_appointment(p_appointment_id)`. The
+  only), `create_my_appointment(...)`, `cancel_my_appointment(p_appointment_id)` and
+  `get_my_appointment_bill(p_appointment_id)`. The
   `Appointment`, `appointment_service` and `Appointment_Stock` tables are never queried.
 - Supplier applications: view `my_supplier_applications` and function
   `submit_supplier_application(...)` (the email comes from the login). Documents go to the

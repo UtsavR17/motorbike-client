@@ -27,8 +27,8 @@ export function AwaitPaymentConfirmation({
 }: {
   intervalMs?: number;
   attempts?: number;
-  /** What is being finalised, for the message ("order" or "reservation"). */
-  what?: 'order' | 'reservation';
+  /** What is being finalised, for the message. */
+  what?: 'order' | 'reservation' | 'bill';
 }) {
   const router = useRouter();
   const [tries, setTries] = useState(0);
@@ -46,7 +46,7 @@ export function AwaitPaymentConfirmation({
   return (
     <p role="status" aria-live="polite" className="text-sm text-ink-muted">
       {done
-        ? `We have received your payment and are finalising your ${what}. It will appear in My orders shortly.`
+        ? `We have received your payment and are finalising your ${what}. It will appear in ${what === 'bill' ? 'My appointments' : 'My orders'} shortly.`
         : 'Confirming your payment with the bank. This usually takes a few seconds...'}
     </p>
   );
