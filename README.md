@@ -214,7 +214,10 @@ from `get_my_appointment_bill`. The session carries `payment_for=appointment_bil
 and never an order id, so order code does not see it. The webhook records the payment through
 `record_online_bill_payment`, once per PaymentIntent. If the amount is now more than the balance
 (for example cash was taken at the counter), nothing is recorded and the payment is refunded in
-full. A refund made later in the Stripe Dashboard does not change the recorded payment. Balances
+full. Each recorded payment sends the customer one email with the amount, the total and the balance
+due; an automatic refund sends one refund email. These emails have no log table: they are asked for
+only when the database says the payment is new, or when Stripe made the refund just now, so a
+repeated event sends nothing. An email that fails is logged and not sent again. A refund made later in the Stripe Dashboard does not change the recorded payment. Balances
 under Rs 25 are paid at the dealership (Stripe refuses such small card payments). SQL:
 `docs/Task67_Schema_Changes.sql`, tested by `tests/sql/task67_sql_check.mjs`.
 

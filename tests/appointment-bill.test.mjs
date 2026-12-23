@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { canPayOnline, checkBillAmount, parseAmount, parseBill, startBillPayment } from '../src/lib/appointments/bill.ts';
+import { billEmail, billFigures } from '../src/lib/email/bill-templates.ts';
+import { deliverWithRetry } from '../src/lib/email/send-once.ts';
 import { billClientReference, billMetadata, billPaymentState, billReferenceFrom } from '../src/lib/stripe/bill-session.ts';
 import { expireOrderSessions } from '../src/lib/stripe/expire-sessions.ts';
 import { handleStripeWebhook, orderIdFrom } from '../src/lib/stripe/webhook-router.ts';
@@ -128,7 +130,7 @@ describe('bill sessions are never taken for orders', () => {
 
 /** One completed appointment and Stripe, with the rules of record_online_bill_payment. */
 function world({ total = 3000, status = 'Completed', rows = [] } = {}) {
-  const w = { total, status, rows: [...rows], refunds: [], refunded: new Set(), notes: [], logs: [], failOnce: null };
+  const w = { total, status, rows: [...rows], refunds: [], refunded: new Set(), notes: [], emails: [], logs: [], failOnce: null };
   const orderCode = (name) => () => { throw new Error(`order code ran: ${name}`); };
   const fail = (step) => { if (w.failOnce === step) { w.failOnce = null; throw new Error(`${step} down`); } };
   w.deps = {
@@ -147,7 +149,14 @@ function world({ total = 3000, status = 'Completed', rows = [] } = {}) {
         w.rows.push({ id, amount, pi });
         return 'paid';
       },
-      async refund(pi) { fail('refund'); w.refunds.push(pi); w.refunded.add(pi); },
+      async refund(pi) {
+        fail('refund');
+        const first = !w.refunds.includes(pi);
+        if (first) w.refunds.push(pi);
+        w.refunded.add(pi);
+        return first;
+      },
+      scheduleEmail(...a) { fail('scheduleEmail'); w.emails.push(a); },
       async markRecorded(pi) { fail('markRecorded'); w.notes.push(pi); },
     },
     log: (level, message, fields) => w.logs.push({ level, message, fields }),
@@ -245,6 +254,101 @@ describe('the webhook', () => {
     assert.deepEqual(r, { status: 200, outcome: 'ignored' });
     assert.equal(w.logs.at(-1).fields.reason, 'bill_refund');
     assert.equal(w.rows.length, 1);
+  });
+});
+
+describe('bill emails', () => {
+  test('one email per recorded payment, none for a repeated event', async () => {
+    const w = world();
+    await w.send();
+    await w.send();
+    assert.deepEqual(w.emails, [['payment', 7, 1000, 'evt_1']]);
+  });
+  test('one refund email, and no payment email for it', async () => {
+    const w = world({ rows: [{ amount: 2500, pi: null }] });
+    await w.send();
+    await w.send();
+    assert.deepEqual(w.emails, [['refund', 7, 1000, 'evt_1']]);
+  });
+  test('two deliveries at the same moment: Stripe repeats its answer, one refund email', async () => {
+    const w = world({ total: 500 });
+    w.deps.bill.isRefunded = async () => false;
+    await Promise.all([w.send(), w.send()]);
+    assert.equal(w.emails.length, 1);
+  });
+  test('no email for unpaid, expired, mismatched or failed events', async () => {
+    const w = world();
+    await w.send({ payment_status: 'unpaid' });
+    await w.send({ payment_status: 'unpaid' }, 'checkout.session.expired');
+    await w.send({ amount_total: 1 });
+    w.failOnce = 'record';
+    await w.send();
+    assert.deepEqual(w.emails, []);
+  });
+  test('a failure to queue never changes the answer', async () => {
+    const w = world();
+    w.failOnce = 'scheduleEmail';
+    assert.deepEqual(await w.send(), { status: 200, outcome: 'finalized' });
+    assert.equal(w.logs[0].fields.reason, 'email_schedule_failed');
+    assert.deepEqual(w.notes, ['pi_1']);
+  });
+
+  test('figures follow the Admin Panel rules', () => {
+    assert.deepEqual(
+      billFigures({
+        services: [{ quantity: 2, cost: '1000.00' }, { quantity: null, cost: 250.5 }, { quantity: 0, cost: 100 }],
+        parts: [{ quantity: 2, price: 400.25 }, { quantity: 0, price: 99.99 }, { quantity: null, price: 10 }],
+        payments: [{ amount: '400.10' }, { amount: 0.2 }],
+      }),
+      { total: 3151, paid: 400.3 },
+    );
+    assert.deepEqual(billFigures({ services: [], parts: [], payments: [] }), { total: 0, paid: 0 });
+  });
+
+  const data = (over = {}) => ({ appointmentId: 7, date: '2026-12-20', type: 'Service', registration: '1234 JN 20', firstName: 'Asha', total: 3000, paid: 1400, ...over });
+  const mail = (kind = 'payment', over = {}) => billEmail(kind, data(over), 1000, 'https://shop.example.test/x');
+  test('payment: amount, total, paid, balance due and the link, in both versions', () => {
+    const m = mail();
+    assert.equal(m.subject, 'Payment received for your appointment of 20 Dec 2026');
+    for (const part of [m.html, m.text]) {
+      for (const want of ['Hello Asha', 'Amount received: Rs. 1,000.00', 'Bill total: Rs. 3,000.00', 'Paid so far: Rs. 1,400.00', 'Balance due: Rs. 1,600.00',
+        'You still have Rs. 1,600.00 to pay', 'service appointment of 20 Dec 2026 (1234 JN 20)', 'https://shop.example.test/account/appointments/7']) {
+        assert.ok(part.includes(want), want);
+      }
+      assert.doesNotMatch(part, /undefined|null|NaN|refund/i);
+    }
+    assert.match(m.html, /because of an appointment in your/);
+    assert.match(m.html, /Hello Asha, we have received/);
+  });
+  test('paid in full: thanks, nothing left to pay', () => {
+    const m = mail('payment', { paid: 3000 });
+    assert.match(m.text, /Balance due: Rs\. 0\.00/);
+    assert.match(m.text, /paid in full/);
+    assert.doesNotMatch(m.text, /You still have/);
+  });
+  test('refund: says why, that it is in full, and what is still due', () => {
+    const m = mail('refund');
+    assert.equal(m.subject, 'Refund of your payment for the appointment of 20 Dec 2026');
+    assert.match(m.text, /could not use your payment of Rs\. 1,000\.00/);
+    assert.match(m.text, /refunded it in full/);
+    assert.match(m.text, /Refunded: Rs\. 1,000\.00/);
+    assert.match(m.text, /within a few working days/);
+    assert.doesNotMatch(m.text, /We have received your payment/);
+  });
+  test('customer and staff text is escaped, headers are safe, no dashes', () => {
+    const m = mail('payment', { firstName: '<b>A</b>', registration: '"><script>x</script>', date: 'bad\r\nBcc: x@example.test' });
+    assert.doesNotMatch(m.html, /<b>A|<script/);
+    assert.doesNotMatch(m.subject, /[\r\n]/);
+    assert.doesNotMatch(m.subject + m.html + m.text, /[\u2013\u2014]/);
+    assert.match(mail('payment', { firstName: '', registration: null }).text, /^Hello there,/);
+  });
+  test('delivery: one safe retry; a missing address sends nothing', async () => {
+    const answers = [{ ok: false, code: 'smtp_dns', retryable: true }, { ok: true }];
+    const sent = [];
+    const deps = { deliver: async (e) => { sent.push(e.to); return answers.shift(); }, log: () => {}, sleep: async () => {} };
+    assert.deepEqual(await deliverWithRetry(async () => ({ to: 'a@example.test', message: mail() }), deps, {}), { result: { ok: true }, attempts: 2 });
+    const none = await deliverWithRetry(async () => ({ error: 'no_recipient' }), deps, {});
+    assert.deepEqual([none.result.code, none.attempts, sent.length], ['no_recipient', 0, 2]);
   });
 });
 

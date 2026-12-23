@@ -14,6 +14,7 @@ import {
 import { createAdminClient } from '@/lib/supabase/admin';
 import { failureFields, sendOrderEmailOnce } from '@/lib/email/send-once';
 import { errorDetail } from '@/lib/email/smtp';
+import { sendBillEmail } from './bill-email';
 import { confirmationTypeOf, orderEmailDeps } from './order-email';
 
 // Stripe webhook: the only place that confirms payment. Node runtime for the Stripe SDK.
@@ -201,10 +202,27 @@ function deps(): WebhookDeps {
       },
 
       async refund(paymentIntentId, appointmentId) {
-        await stripe.refunds.create(
+        const refund = await stripe.refunds.create(
           { payment_intent: paymentIntentId, metadata: { appointment_id: String(appointmentId) } },
           { idempotencyKey: `refund-bill-${paymentIntentId}` },
         );
+        return refund.lastResponse?.headers?.['idempotent-replayed'] !== 'true';
+      },
+
+      scheduleEmail(kind, appointmentId, amount, eventId) {
+        after(async () => {
+          try {
+            await sendBillEmail(admin, { appointmentId, amount, kind, eventId }, emailLogLine);
+          } catch (err) {
+            emailLogLine('error', 'Email task failed', {
+              event: eventId,
+              appointment: appointmentId,
+              email: `bill_${kind}`,
+              ...failureFields('unknown', errorDetail(err)),
+              reason: 'email_task_failed',
+            });
+          }
+        });
       },
 
       async markRecorded(paymentIntentId) {

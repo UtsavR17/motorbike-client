@@ -17,8 +17,16 @@ export interface BillDeps {
    */
   isRefunded(paymentIntentId: string): Promise<boolean>;
   record(appointmentId: number, amount: number, paymentIntentId: string): Promise<FinalizeResult>;
-  /** Full refund, at most once per payment intent. */
-  refund(paymentIntentId: string, appointmentId: number): Promise<void>;
+  /**
+   * Full refund, at most once per payment intent. False when Stripe only repeated the answer of an
+   * earlier identical request.
+   */
+  refund(paymentIntentId: string, appointmentId: number): Promise<boolean>;
+  /**
+   * Queues the customer's email to run after the response. It must not wait, and it can never
+   * change the response. Called once per payment: only for a new record or a new refund.
+   */
+  scheduleEmail(kind: 'payment' | 'refund', appointmentId: number, amount: number, eventId: string): void;
   /** Notes on the payment intent that the payment was recorded (for the success page only). */
   markRecorded(paymentIntentId: string): Promise<void>;
 }
@@ -60,6 +68,14 @@ export async function handleBillSession(
     return { status: 200, outcome: 'refund_unchanged' };
   }
 
+  const queueEmail = (kind: 'payment' | 'refund') => {
+    try {
+      deps.bill.scheduleEmail(kind, bill.appointmentId, bill.amount, event.id);
+    } catch (err) {
+      deps.log('error', `Bill email not queued (${err instanceof Error ? err.name : 'error'})`, { ...base, reason: 'email_schedule_failed' });
+    }
+  };
+
   let result: FinalizeResult;
   try {
     result = await deps.bill.record(bill.appointmentId, bill.amount, paymentIntent);
@@ -71,10 +87,12 @@ export async function handleBillSession(
   }
 
   if (result === 'refund_required') {
-    await deps.bill.refund(paymentIntent, bill.appointmentId);
+    if (await deps.bill.refund(paymentIntent, bill.appointmentId)) queueEmail('refund');
     deps.log('info', 'Bill payment is more than the balance, or the bill is no longer payable: refunded in full', base);
     return { status: 200, outcome: 'refunded' };
   }
+  // A repeated event answers already_paid, so the customer gets one email per payment.
+  if (result === 'paid') queueEmail('payment');
   try {
     await deps.bill.markRecorded(paymentIntent);
   } catch (err) {
