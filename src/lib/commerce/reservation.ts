@@ -23,7 +23,7 @@ export function depositFor(price: number): number {
   return (Math.sign(price) * Math.floor((scaled + 50) / 100)) / 100;
 }
 
-/** Balance payable at the dealership: price minus deposit, in whole cents. */
+/** Balance after the deposit: price minus deposit, in whole cents. */
 export function balanceFor(price: number, deposit: number): number {
   if (!Number.isFinite(price) || !Number.isFinite(deposit)) return NaN;
   return (toCents(price) - toCents(deposit)) / 100;

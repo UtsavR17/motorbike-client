@@ -1,12 +1,14 @@
-// Webhook handling for appointment bill payments (Task 67). Pure, like webhook-router.ts, which
+// Webhook handling for bill payments: appointments (Task 67) and the balance of motorcycle
+// reservations (Task 68). Pure, like webhook-router.ts, which
 // verifies the signature and then hands bill sessions over: order code never sees them.
 //
-// The database decides: record_online_bill_payment locks the appointment, records each
+// The database decides: record_online_bill_payment locks the appointment or reservation, records each
 // PaymentIntent once, and answers refund_required when the amount is more than the balance.
 
 import { billReferenceFrom } from './bill-session';
 import { paymentIntentIdFrom, type EventLike, type FinalizeResult, type SessionLike, type WebhookReason, type WebhookResult } from './webhook-router';
 
+/** One set per kind of bill. billId is the appointment number, or the order number of a reservation. */
 export interface BillDeps {
   /** MUR amount to minor units of the charge currency. */
   toMinor(amount: number): number;
@@ -16,17 +18,17 @@ export interface BillDeps {
    * whose money already went back.
    */
   isRefunded(paymentIntentId: string): Promise<boolean>;
-  record(appointmentId: number, amount: number, paymentIntentId: string): Promise<FinalizeResult>;
+  record(billId: number, amount: number, paymentIntentId: string): Promise<FinalizeResult>;
   /**
    * Full refund, at most once per payment intent. False when Stripe only repeated the answer of an
    * earlier identical request.
    */
-  refund(paymentIntentId: string, appointmentId: number): Promise<boolean>;
+  refund(paymentIntentId: string, billId: number): Promise<boolean>;
   /**
    * Queues the customer's email to run after the response. It must not wait, and it can never
    * change the response. Called once per payment: only for a new record or a new refund.
    */
-  scheduleEmail(kind: 'payment' | 'refund', appointmentId: number, amount: number, eventId: string): void;
+  scheduleEmail(kind: 'payment' | 'refund', billId: number, amount: number, eventId: string): void;
   /** Notes on the payment intent that the payment was recorded (for the success page only). */
   markRecorded(paymentIntentId: string): Promise<void>;
 }
@@ -39,10 +41,13 @@ type Log = (level: 'info' | 'error', message: string, fields: Record<string, str
 export async function handleBillSession(
   event: EventLike,
   session: SessionLike,
-  deps: { bill: BillDeps; currency: string; log: Log },
+  deps: { bill: BillDeps; reservationBill: BillDeps; currency: string; log: Log },
 ): Promise<WebhookResult> {
   const bill = billReferenceFrom(session);
-  const base = { event: event.id, type: event.type, order: null, appointment: bill?.appointmentId ?? null };
+  const reservationId = bill && 'reservationId' in bill ? bill.reservationId : null;
+  const appointmentId = bill && 'appointmentId' in bill ? bill.appointmentId : null;
+  const billDeps = reservationId ? deps.reservationBill : deps.bill;
+  const base = { event: event.id, type: event.type, order: reservationId, appointment: appointmentId };
 
   if (event.type === 'checkout.session.expired' || event.type === 'checkout.session.async_payment_failed') {
     deps.log('info', 'Bill payment page ended without payment: nothing to undo', base);
@@ -57,20 +62,21 @@ export async function handleBillSession(
     deps.log('error', `Bill payment not recorded (${detail}): manual review needed`, { ...base, reason });
     return { status: 200, outcome: 'manual_review' };
   };
-  if (!bill) return review('order_ref_invalid', 'no usable appointment or amount');
+  const billId = reservationId ?? appointmentId;
+  if (!bill || !billId) return review('order_ref_invalid', 'no usable appointment, reservation or amount');
   const paymentIntent = paymentIntentIdFrom(session);
   if (!paymentIntent) return review('payment_intent_missing', 'no payment intent');
   if ((session.currency ?? '').toLowerCase() !== deps.currency.toLowerCase()) return review('currency_mismatch', 'currency');
-  if (session.amount_total !== deps.bill.toMinor(bill.amount)) return review('amount_mismatch', 'amount');
+  if (session.amount_total !== billDeps.toMinor(bill.amount)) return review('amount_mismatch', 'amount');
 
-  if (await deps.bill.isRefunded(paymentIntent)) {
+  if (await billDeps.isRefunded(paymentIntent)) {
     deps.log('info', 'Bill payment was already refunded: nothing recorded', { ...base, reason: 'refund_unchanged' });
     return { status: 200, outcome: 'refund_unchanged' };
   }
 
   const queueEmail = (kind: 'payment' | 'refund') => {
     try {
-      deps.bill.scheduleEmail(kind, bill.appointmentId, bill.amount, event.id);
+      billDeps.scheduleEmail(kind, billId, bill.amount, event.id);
     } catch (err) {
       deps.log('error', `Bill email not queued (${err instanceof Error ? err.name : 'error'})`, { ...base, reason: 'email_schedule_failed' });
     }
@@ -78,7 +84,7 @@ export async function handleBillSession(
 
   let result: FinalizeResult;
   try {
-    result = await deps.bill.record(bill.appointmentId, bill.amount, paymentIntent);
+    result = await billDeps.record(billId, bill.amount, paymentIntent);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const token = PERMANENT.find((t) => message.includes(t));
@@ -87,14 +93,14 @@ export async function handleBillSession(
   }
 
   if (result === 'refund_required') {
-    if (await deps.bill.refund(paymentIntent, bill.appointmentId)) queueEmail('refund');
+    if (await billDeps.refund(paymentIntent, billId)) queueEmail('refund');
     deps.log('info', 'Bill payment is more than the balance, or the bill is no longer payable: refunded in full', base);
     return { status: 200, outcome: 'refunded' };
   }
   // A repeated event answers already_paid, so the customer gets one email per payment.
   if (result === 'paid') queueEmail('payment');
   try {
-    await deps.bill.markRecorded(paymentIntent);
+    await billDeps.markRecorded(paymentIntent);
   } catch (err) {
     deps.log('error', `Bill payment recorded, but not noted on Stripe (${err instanceof Error ? err.name : 'error'})`, {
       ...base,

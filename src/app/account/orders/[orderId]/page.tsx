@@ -8,13 +8,15 @@ import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import { PaymentSummary } from '@/components/orders/PaymentSummary';
 import { FulfilmentDetails, OrderItemsTable } from '@/components/orders/OrderSummary';
 import {
-  CollectFromDealership,
+  ReservationBalance,
   ReservationDetails,
   ReservationExpiredNotice,
+  ReservationHandover,
 } from '@/components/orders/ReservationSummary';
 import { Breadcrumbs } from '@/components/ui/PageIntro';
 import { noticeText } from '@/lib/account/notices';
 import { getMyOrder, getMyOrderItems } from '@/lib/account/orders';
+import { getMyReservationBill } from '@/lib/account/reservations';
 import { requireCustomer } from '@/lib/auth/session';
 import { orderIdSchema } from '@/lib/checkout/validation';
 import { isReservationExpired } from '@/lib/commerce/reservation';
@@ -34,7 +36,7 @@ export default async function OrderDetailPage({
   searchParams: Promise<SearchParams>;
 }) {
   const { orderId: raw } = await params;
-  await requireCustomer('/account/orders');
+  const { customer } = await requireCustomer('/account/orders');
   const parsed = orderIdSchema.safeParse(raw);
   if (!parsed.success) notFound();
   // my_orders only returns the signed-in customer's orders: anyone else's id is a 404.
@@ -43,6 +45,9 @@ export default async function OrderDetailPage({
   const reservation = order.orderType === 'Reservation';
   // Reservations have no items: the motorcycle is described on the order itself.
   const items = reservation ? [] : await getMyOrderItems(order.id);
+  // The page still works without the bill; only paying and choosing the handover are then unavailable.
+  const bill = reservation && order.paidAt ? await getMyReservationBill(order.id).catch(() => null) : null;
+  const paidInFull = bill !== null && bill.balance <= 0;
   const notice = noticeText((await searchParams).notice);
   const steps = orderSteps(order);
 
@@ -76,7 +81,7 @@ export default async function OrderDetailPage({
         </div>
       )}
 
-      {reservation && isReservationExpired(order) && <ReservationExpiredNotice />}
+      {reservation && !paidInFull && isReservationExpired(order) && <ReservationExpiredNotice />}
 
       {order.status === 'Cancelled' ? (
         <div className="flex gap-3 rounded-control bg-bad-soft px-4 py-3 text-sm text-bad" role="status">
@@ -113,8 +118,13 @@ export default async function OrderDetailPage({
 
       {reservation ? (
         <>
-          <ReservationDetails order={order} />
-          {order.status !== 'Cancelled' && <CollectFromDealership />}
+          <ReservationDetails order={order} paidInFull={paidInFull} />
+          {bill ? (
+            <ReservationBalance bill={bill} />
+          ) : (
+            order.status === 'Paid' && <Notice tone="warn">The balance could not be loaded. Please try again in a moment.</Notice>
+          )}
+          {order.status !== 'Cancelled' && <ReservationHandover order={order} bill={bill} customer={customer} />}
         </>
       ) : (
         <>

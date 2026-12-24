@@ -61,7 +61,7 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
     <>
       <PageIntro
         title="Motorcycles"
-        description="New motorcycles in stock at the dealership. Reserve online with a deposit soon, then collect in store."
+        description="New motorcycles in stock at the dealership. Apply online to reserve one, then choose store pickup or free home delivery."
         crumbs={[{ href: '/', label: 'Home' }, { label: 'Motorcycles' }]}
       />
 

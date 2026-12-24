@@ -19,7 +19,7 @@ export async function payBillAction(_prev: FormState, formData: FormData): Promi
   const result = await startBillPayment(raw, {
     getBill: getMyAppointmentBill,
     openPayment: async (appointmentId, amount) =>
-      (await createBillSession({ appointmentId, amount, email: user.email })).url,
+      (await createBillSession({ appointmentId, amount }, user.email)).url,
     logError: (message) => console.error(`[bill] ${message}`),
   });
   switch (result.kind) {

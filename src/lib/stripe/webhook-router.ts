@@ -91,8 +91,10 @@ export interface WebhookDeps {
    * once per order and email type is enforced by the email log (lib/email/send-once.ts).
    */
   scheduleOrderEmail(orderId: number, kind: 'confirmation' | 'refund', eventId: string, reason?: RefundReason): void;
-  /** Appointment bill payments (Task 67); never used for orders and reservations. */
+  /** Appointment bill payments (Task 67); never used for orders and deposits. */
   bill: BillDeps;
+  /** Balance payments of motorcycle reservations (Task 68); never used for the deposit. */
+  reservationBill: BillDeps;
   /** Charge currency in use (for example "mur"). */
   currency: string;
   /** Logs ids, types and reason codes only, never bodies, keys or card data. */
@@ -251,7 +253,7 @@ async function finalizePaid(event: EventLike, session: SessionLike, deps: Webhoo
     deps.log(
       'info',
       reason === 'sold_out'
-        ? 'Item or motorcycle no longer available when payment completed: order cancelled and payment refunded'
+        ? 'Item or motorcycle no longer available, or approval expired, when payment completed: order cancelled and payment refunded'
         : 'Payment on an order that was already cancelled: payment refunded',
       base,
     );
@@ -310,7 +312,7 @@ async function recordRefund(event: EventLike, charge: RefundedChargeLike, deps: 
   const base = { event: event.id, type: event.type };
   if (isBillPayment(charge as { metadata?: Record<string, string> | null })) {
     // The Payment table has no refund field, so the payment row (if there is one) stays as it is.
-    deps.log('info', 'Refund of an appointment bill payment: nothing to record, any Payment row is unchanged', {
+    deps.log('info', 'Refund of a bill or balance payment: nothing to record, any Payment row is unchanged', {
       ...base,
       order: null,
       reason: 'bill_refund',

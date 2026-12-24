@@ -154,12 +154,12 @@ export function InvoiceDocument({ doc }: { doc: OrderDocument }) {
             <dd className="font-semibold">{formatAmount(r.deposit)}</dd>
           </div>
           <div>
-            <dt className="text-ink-muted">Balance due at the dealership</dt>
+            <dt className="text-ink-muted">Balance after the deposit</dt>
             <dd className="font-semibold">{r.balance === null ? 'Confirmed at the dealership' : formatAmount(r.balance)}</dd>
           </div>
           {r.visitBy && (
             <div>
-              <dt className="text-ink-muted">Visit the dealership by</dt>
+              <dt className="text-ink-muted">Reserved until</dt>
               <dd className="font-semibold">{r.visitBy}</dd>
             </div>
           )}
@@ -234,7 +234,7 @@ export function ReceiptDocument({ doc }: { doc: OrderDocument }) {
             <dd className="font-semibold">
               {r.balance === null
                 ? 'The balance is confirmed at the dealership.'
-                : `Balance of ${formatAmount(r.balance)} payable at the dealership${r.visitBy ? ` by ${r.visitBy}` : ''}.`}
+                : `Balance of ${formatAmount(r.balance)} payable online or at the dealership${r.visitBy ? ` by ${r.visitBy}` : ''}.`}
             </dd>
           </div>
         )}

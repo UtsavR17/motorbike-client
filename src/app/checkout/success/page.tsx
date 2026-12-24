@@ -4,8 +4,9 @@ import { notFound } from 'next/navigation';
 import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { AwaitPaymentConfirmation, ClearCartOnce } from '@/components/checkout/PaymentWatchers';
 import { FulfilmentDetails, OrderItemsTable } from '@/components/orders/OrderSummary';
-import { CollectFromDealership, ReservationDetails } from '@/components/orders/ReservationSummary';
+import { ReservationDetails, ReservationHandover } from '@/components/orders/ReservationSummary';
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
+import { RESERVATION_PAY_HOURS } from '@/config/shop';
 import { getMyOrder, getMyOrderItems } from '@/lib/account/orders';
 import { requireCustomer } from '@/lib/auth/session';
 import { sessionIdSchema } from '@/lib/checkout/validation';
@@ -24,7 +25,7 @@ export const metadata: Metadata = {
 export default async function CheckoutSuccessPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
   const rawId = typeof sp.session_id === 'string' ? sp.session_id : '';
-  await requireCustomer(rawId ? `/checkout/success?session_id=${encodeURIComponent(rawId)}` : '/account/orders');
+  const { customer } = await requireCustomer(rawId ? `/checkout/success?session_id=${encodeURIComponent(rawId)}` : '/account/orders');
 
   const sessionId = sessionIdSchema.safeParse(rawId);
   if (!sessionId.success) notFound();
@@ -88,15 +89,15 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
             {refunded && (
               <p className="text-sm text-ink-muted">
                 {soldOut
-                  ? 'Another customer reserved this motorcycle before your payment completed, so this reservation was cancelled and your deposit is being refunded in full.'
+                  ? `The motorcycle was no longer available when your payment completed, or your ${RESERVATION_PAY_HOURS} hours to pay the deposit had ended. This reservation was cancelled and your deposit is being refunded in full.`
                   : 'This reservation was cancelled before your payment completed, so your deposit is being refunded in full.'}
               </p>
             )}
             {cancelled && !refunded && <p className="text-sm text-ink-muted">Nothing was charged.</p>}
             {!pending && !cancelled && (
               <p className="text-sm text-ink-muted">
-                We have received your deposit and the motorcycle is held for you. Visit the dealership to pay the
-                balance and collect it.
+                We have received your deposit and the motorcycle is reserved for you. Pay the balance online from the
+                reservation page, or at the dealership.
               </p>
             )}
           </div>
@@ -128,7 +129,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
           (reservation ? (
             <>
               <ReservationDetails order={order} />
-              <CollectFromDealership />
+              <ReservationHandover order={order} bill={null} customer={customer} />
             </>
           ) : (
             <>

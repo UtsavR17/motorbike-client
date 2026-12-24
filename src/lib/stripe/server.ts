@@ -4,7 +4,8 @@ import Stripe from 'stripe';
 import { CHECKOUT_SESSION_MINUTES } from '@/config/shop';
 import { SITE_URL } from '@/lib/auth/config';
 import { currencyConfig, toMinorUnits } from '@/lib/commerce/money';
-import { billClientReference, billMetadata } from '@/lib/stripe/bill-session';
+import { formatOrderId } from '@/lib/format';
+import { billClientReference, billMetadata, type BillReference } from '@/lib/stripe/bill-session';
 import type { ExpireDeps } from '@/lib/stripe/expire-sessions';
 
 // Test mode only. The SDK's default API version is used (not pinned here).
@@ -66,14 +67,25 @@ export async function createCheckoutSession(input: {
   });
 }
 
-/** Hosted Checkout Session for all or part of an appointment bill (one line, amount in MUR). */
-export async function createBillSession(input: {
-  appointmentId: number;
-  amount: number;
-  email: string | null;
-}): Promise<Stripe.Checkout.Session> {
+/**
+ * Hosted Checkout Session for all or part of an appointment bill or of a reservation's balance (one
+ * line, amount in MUR).
+ */
+export async function createBillSession(bill: BillReference, email: string | null): Promise<Stripe.Checkout.Session> {
   const config = currencyConfig();
-  const metadata = billMetadata(input);
+  const metadata = billMetadata(bill);
+  const page =
+    'reservationId' in bill
+      ? {
+          name: `Motorcycle balance, reservation ${formatOrderId(bill.reservationId)}`,
+          reference: billClientReference(bill.reservationId, 'reservation'),
+          back: `reservation=${bill.reservationId}`,
+        }
+      : {
+          name: `Workshop bill, appointment ${bill.appointmentId}`,
+          reference: billClientReference(bill.appointmentId),
+          back: `appointment=${bill.appointmentId}`,
+        };
   return getStripe().checkout.sessions.create({
     mode: 'payment',
     line_items: [
@@ -81,17 +93,17 @@ export async function createBillSession(input: {
         quantity: 1,
         price_data: {
           currency: config.currency,
-          unit_amount: toMinorUnits(input.amount, config),
-          product_data: { name: `Workshop bill, appointment ${input.appointmentId}` },
+          unit_amount: toMinorUnits(bill.amount, config),
+          product_data: { name: page.name },
         },
       },
     ],
-    client_reference_id: billClientReference(input.appointmentId),
+    client_reference_id: page.reference,
     metadata,
     payment_intent_data: { metadata },
-    ...(input.email ? { customer_email: input.email } : {}),
+    ...(email ? { customer_email: email } : {}),
     success_url: `${SITE_URL}/checkout/bill/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${SITE_URL}/checkout/bill/cancelled?appointment=${input.appointmentId}`,
+    cancel_url: `${SITE_URL}/checkout/bill/cancelled?${page.back}`,
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60,
   });
 }

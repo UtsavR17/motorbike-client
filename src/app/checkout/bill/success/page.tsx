@@ -4,6 +4,9 @@ import { notFound } from 'next/navigation';
 import { CheckCircle2, Clock, Undo2 } from 'lucide-react';
 import { AwaitPaymentConfirmation } from '@/components/checkout/PaymentWatchers';
 import { getMyAppointmentBill } from '@/lib/account/appointments';
+import { getMyOrder } from '@/lib/account/orders';
+import { getMyReservationBill } from '@/lib/account/reservations';
+import type { Bill } from '@/lib/appointments/bill';
 import { requireCustomer } from '@/lib/auth/session';
 import { sessionIdSchema } from '@/lib/checkout/validation';
 import { formatMoney } from '@/lib/format';
@@ -36,9 +39,18 @@ export default async function BillSuccessPage({ searchParams }: { searchParams: 
   if (!session || !reference) notFound();
   const state = billPaymentState(session);
   if (state === 'unpaid') notFound();
-  // Only the signed-in customer's own appointment has a bill here: any other is "not found".
-  const bill = await getMyAppointmentBill(reference.appointmentId);
-  if (!bill) notFound();
+  const reservationId = 'reservationId' in reference ? reference.reservationId : null;
+  // Only the signed-in customer's own appointment or reservation is read here: any other is "not
+  // found". A cancelled reservation has no bill any more, but it is still the customer's order.
+  let bill: Bill | null;
+  if ('appointmentId' in reference) {
+    bill = await getMyAppointmentBill(reference.appointmentId);
+    if (!bill) notFound();
+  } else {
+    if (!(await getMyOrder(reference.reservationId))) notFound();
+    bill = await getMyReservationBill(reference.reservationId);
+  }
+  const what = reservationId !== null ? 'reservation' : 'appointment';
 
   const { title, icon: Icon, tone } = VIEW[state];
   return (
@@ -52,12 +64,14 @@ export default async function BillSuccessPage({ searchParams }: { searchParams: 
           Amount <strong className="text-ink">{formatMoney(reference.amount)}</strong>
         </p>
         <div className="mt-4 text-sm text-ink-muted">
-          {state === 'confirming' && <AwaitPaymentConfirmation what="bill" />}
-          {state === 'recorded' && (
+          {state === 'confirming' && <AwaitPaymentConfirmation what={reservationId !== null ? 'reservation' : 'bill'} />}
+          {state === 'recorded' && bill && (
             <p>
               {bill.balance > 0
-                ? `The balance left on this appointment is ${formatMoney(bill.balance)}.`
-                : 'The bill for this appointment is paid in full.'}
+                ? `The balance left on this ${what} is ${formatMoney(bill.balance)}.`
+                : reservationId !== null
+                  ? 'Your motorcycle is paid in full. Now choose store pickup or free home delivery on the reservation page.'
+                  : 'The bill for this appointment is paid in full.'}
             </p>
           )}
           {state === 'not_recorded' && (
@@ -68,7 +82,12 @@ export default async function BillSuccessPage({ searchParams }: { searchParams: 
           )}
           {state === 'refunded_later' && <p>For questions about this refund, please contact the dealership.</p>}
         </div>
-        <Link href={`/account/appointments/${bill.appointmentId}`} className="btn-dark mt-6 h-11">View appointment</Link>
+        <Link
+          href={'appointmentId' in reference ? `/account/appointments/${reference.appointmentId}` : `/account/orders/${reference.reservationId}`}
+          className="btn-dark mt-6 h-11"
+        >
+          View {what}
+        </Link>
       </div>
     </div>
   );

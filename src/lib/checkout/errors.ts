@@ -1,6 +1,8 @@
 // Maps create_online_order (and related RPC) errors to what the customer should see.
 
-interface ErrorLike {
+import { RESERVATION_PAY_HOURS } from '@/config/shop';
+
+export interface ErrorLike {
   code?: string | null;
   message?: string | null;
   details?: string | null;
@@ -22,7 +24,7 @@ const TOKENS = [
 ] as const;
 
 /** First of `tokens` that appears as a whole word in the error message. */
-function findToken<T extends string>(tokens: readonly T[], message: string | null | undefined): T | null {
+export function findToken<T extends string>(tokens: readonly T[], message: string | null | undefined): T | null {
   const m = message ?? '';
   for (const t of tokens) if (new RegExp(`(^|[^A-Z_])${t}($|[^A-Z_])`).test(m)) return t;
   return null;
@@ -69,14 +71,23 @@ export function mapCreateOrderError(e: ErrorLike): CreateOrderOutcome {
 export type ReservationOutcome =
   | { kind: 'unavailable'; message: string }
   | { kind: 'on_hold'; message: string }
+  | { kind: 'not_approved'; message: string }
   | { kind: 'no_profile' }
   | { kind: 'error'; message: string };
 
-const RESERVATION_TOKENS = ['NO_PROFILE', 'BIKE_NOT_FOUND', 'BIKE_UNAVAILABLE', 'BIKE_ON_HOLD', 'INVALID_PRICE'] as const;
+const RESERVATION_TOKENS = [
+  'NO_PROFILE',
+  'BIKE_NOT_FOUND',
+  'BIKE_UNAVAILABLE',
+  'BIKE_ON_HOLD',
+  'APPROVAL_REQUIRED',
+  'INVALID_PRICE',
+] as const;
 
 export const RESERVATION_MESSAGES = {
   unavailable: 'This motorcycle has just been reserved or sold.',
   onHold: 'Another customer is completing a reservation for this motorcycle. Please try again in about 30 minutes.',
+  notApproved: `The deposit can only be paid within ${RESERVATION_PAY_HOURS} hours after the dealership approves your application.`,
   generic: 'We could not start your reservation right now. Please try again.',
 } as const;
 
@@ -88,6 +99,8 @@ export function mapReservationError(e: ErrorLike): ReservationOutcome {
       return { kind: 'unavailable', message: RESERVATION_MESSAGES.unavailable };
     case 'BIKE_ON_HOLD':
       return { kind: 'on_hold', message: RESERVATION_MESSAGES.onHold };
+    case 'APPROVAL_REQUIRED':
+      return { kind: 'not_approved', message: RESERVATION_MESSAGES.notApproved };
     case 'NO_PROFILE':
       return { kind: 'no_profile' };
     default:

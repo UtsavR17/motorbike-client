@@ -6,6 +6,7 @@ import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import { reservationBalance, reservedUntilText } from '@/components/orders/ReservationSummary';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { listMyOrders } from '@/lib/account/orders';
+import { getMyReservationBill } from '@/lib/account/reservations';
 import { requireCustomer } from '@/lib/auth/session';
 import { isReservationExpired } from '@/lib/commerce/reservation';
 import { formatDate, formatMoney, formatOrderId } from '@/lib/format';
@@ -17,6 +18,10 @@ export const metadata: Metadata = { title: 'My orders' };
 export default async function OrdersPage() {
   await requireCustomer('/account/orders');
   const orders = await listMyOrders();
+  // Only for reservations past their date: no warning on a motorcycle that is already paid in full.
+  const late = orders.filter((o) => o.orderType === 'Reservation' && isReservationExpired(o));
+  const bills = await Promise.all(late.map((o) => getMyReservationBill(o.id).catch(() => null)));
+  const paidInFull = new Set(bills.filter((b) => b !== null && b.balance <= 0).map((b) => b?.orderId));
 
   return (
     <div className="space-y-6">
@@ -64,20 +69,20 @@ export default async function OrdersPage() {
                     </div>
                     {balance !== null && (
                       <div>
-                        <dt className="text-ink-muted">Balance at the dealership</dt>
+                        <dt className="text-ink-muted">Balance after the deposit</dt>
                         <dd className="font-semibold">{formatMoney(balance)}</dd>
                       </div>
                     )}
                     {until && (
                       <div>
-                        <dt className="text-ink-muted">Visit the dealership by</dt>
+                        <dt className="text-ink-muted">Reserved until</dt>
                         <dd className="font-semibold">{until}</dd>
                       </div>
                     )}
                   </dl>
-                  {isReservationExpired(o) && (
+                  {isReservationExpired(o) && !paidInFull.has(o.id) && (
                     <p className="mt-3 rounded-control bg-warn-soft px-3 py-2 text-sm text-warn">
-                      This reservation has expired. Please contact the dealership.
+                      This reservation has passed its date. Pay the balance now or contact the dealership.
                     </p>
                   )}
                 </>

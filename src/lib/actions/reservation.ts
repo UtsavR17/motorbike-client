@@ -22,10 +22,11 @@ interface CreatedReservation {
 }
 
 const BROWSE_LINK = { href: '/bikes', label: 'Browse motorcycles' };
+const APPLICATIONS_LINK = { href: '/account/bike-applications', label: 'My bike applications' };
 
 /**
- * Creates a reservation in the database (deposit and price computed there from the unit's
- * record), opens a hosted Stripe Checkout Session for the deposit and redirects to Stripe.
+ * Creates a reservation in the database (only with the customer's own approved application, within
+ * its 48 hours; deposit and price computed there from the unit's record), opens a hosted Stripe Checkout Session for the deposit and redirects to Stripe.
  * The cart is not involved.
  */
 export async function startReservationAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -50,7 +51,7 @@ export async function startReservationAction(_prev: FormState, formData: FormDat
     console.error(`[reservation] create failed: ${error.code ?? 'unknown'}`);
     return errorState(undefined, {
       message: outcome.message,
-      link: outcome.kind === 'unavailable' ? BROWSE_LINK : undefined,
+      link: outcome.kind === 'unavailable' ? BROWSE_LINK : outcome.kind === 'not_approved' ? APPLICATIONS_LINK : undefined,
     });
   }
 

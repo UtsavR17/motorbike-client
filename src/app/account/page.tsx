@@ -5,14 +5,16 @@ import { AppointmentStatusBadge } from '@/components/appointments/AppointmentSta
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import { listMyAppointments } from '@/lib/account/appointments';
 import { listMyOrders } from '@/lib/account/orders';
+import { listMyApplications } from '@/lib/account/reservations';
 import { listMySupplierApplications } from '@/lib/account/supplierApplications';
 import { appointmentStart, isUpcoming, slotLabel } from '@/lib/appointments/time';
-import { formatDate, formatMoney, formatOrderId } from '@/lib/format';
+import { formatDate, formatDateTimeMauritius, formatMoney, formatOrderId } from '@/lib/format';
 import { orderTypeLabel } from '@/lib/orders/status';
 import { Notice } from '@/components/forms/FormMessage';
 import { noticeText } from '@/lib/account/notices';
 import { displayName, getCustomerOrNull, requireUser } from '@/lib/auth/session';
 import type { SearchParams } from '@/lib/params';
+import { openApplication } from '@/lib/reservation/application';
 
 export const metadata: Metadata = { title: 'My account' };
 
@@ -31,6 +33,16 @@ async function latestSupplierApplication() {
   }
 }
 
+/** An approved application waiting for its deposit; a lookup problem must not break the overview. */
+async function approvedApplication() {
+  try {
+    const open = openApplication(await listMyApplications());
+    return open?.status === 'Approved' ? open : null;
+  } catch {
+    return null;
+  }
+}
+
 const QUICK_LINKS = [
   { href: '/account/profile', label: 'Profile', text: 'Your name, phone and address.', Icon: UserRound },
   { href: '/account/garage', label: 'Garage', text: 'Your bikes, and parts that fit them.', Icon: Bike },
@@ -42,6 +54,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const customer = await getCustomerOrNull();
   const notice = noticeText((await searchParams).notice);
   const latestApplication = await latestSupplierApplication();
+  const approved = customer ? await approvedApplication() : null;
   const recentOrders = customer ? await listMyOrders(3) : [];
   const now = new Date();
   const nextAppointment = customer
@@ -58,6 +71,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       </div>
 
       {notice && <Notice>{notice}</Notice>}
+
+      {approved && (
+        <Notice>
+          Your application for the {approved.bike} is approved. Pay the deposit before{' '}
+          {formatDateTimeMauritius(approved.payBy)}.{' '}
+          <Link href={`/reserve/${approved.bikeId}`} className="underline underline-offset-2">Pay the deposit</Link>
+        </Notice>
+      )}
 
       {!customer && (
         <section aria-labelledby="complete-heading" className="rounded-card border-2 border-accent bg-accent-soft p-5">

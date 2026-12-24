@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bike, Building2, CalendarClock, LayoutDashboard, LogOut, Package, ShieldCheck, UserRound } from 'lucide-react';
+import { Bike, Building2, CalendarClock, FileCheck, LayoutDashboard, LogOut, Package, ShieldCheck, UserRound } from 'lucide-react';
 import { signOutAction } from '@/lib/actions/auth';
 import { useCart } from '@/components/cart/CartProvider';
 
 const LINKS = [
   { href: '/account', label: 'Overview', Icon: LayoutDashboard, exact: true },
   { href: '/account/orders', label: 'Orders', Icon: Package, exact: false },
+  { href: '/account/bike-applications', label: 'Bike applications', Icon: FileCheck, exact: false },
   { href: '/account/appointments', label: 'Appointments', Icon: CalendarClock, exact: false },
   { href: '/account/profile', label: 'Profile', Icon: UserRound, exact: false },
   { href: '/account/garage', label: 'Garage', Icon: Bike, exact: false },

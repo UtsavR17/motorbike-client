@@ -1,7 +1,7 @@
 // Online orders RLS check: signs in as a TEST customer with the public key only and prints
 // PASS/FAIL for each rule the checkout and motorcycle reservations rely on. It creates one
-// Pickup order for a single in-stock item and one reservation for an available motorcycle, and
-// cancels both again (two Cancelled orders are left behind, which is expected).
+// Pickup order for a single in-stock item and, when the test customer has an approved application,
+// one reservation, and cancels both again (the Cancelled orders stay behind, which is expected).
 //
 //   TEST_EMAIL=... TEST_PASSWORD=... npm run check:orders
 // The test user must be a confirmed customer with a completed profile. No secret keys are used.
@@ -144,6 +144,38 @@ function expectedDeposit(price) {
   return Math.floor((cents * 10 + 50) / 100) / 100;
 }
 
+/** Task 68: customers cannot decide on applications, reach the table or another customer's folder. */
+async function checkApplications() {
+  const staffOnly = {
+    list_reservation_applications: {},
+    approve_reservation_application: { p_application_id: 2147483000 },
+    reject_reservation_application: { p_application_id: 2147483000, p_reason: 'live check' },
+    reservation_refunds: { p_order_id: 2147483000 },
+  };
+  for (const [name, args] of Object.entries(staffOnly)) {
+    const staff = await supabase.rpc(name, args);
+    report(`7m ${name} is for staff only`, `${staff.error?.message}`.includes('NOT_STAFF'), why(staff.error));
+  }
+  const table = await supabase.from('Reservation_Application').select('ApplicationID').limit(1);
+  report('7n Reservation_Application shows customers no rows', denied(table) || table.data?.length === 0, why(table.error));
+  const paths = await supabase.from('my_reservation_applications').select('proof_of_address_path').limit(1);
+  report('7o my_reservation_applications has no document paths', Boolean(paths.error), why(paths.error));
+  const bill = await supabase.rpc('get_my_reservation_bill', { p_order_id: 2147483000 });
+  report('7p An unknown reservation has no bill', !bill.error && bill.data === null, why(bill.error));
+  const pay = await supabase.rpc('record_online_bill_payment', {
+    p_bill_type: 'Reservation', p_bill_id: 2147483000, p_amount: 1, p_payment_intent: 'pi_live_check',
+  });
+  report('7q Customers cannot record a payment', Boolean(pay.error), why(pay.error));
+
+  const folder = '00000000-0000-4000-8000-000000000000';
+  const bucket = supabase.storage.from('reservation-documents');
+  const file = new Blob(['%PDF-1.4 live check'], { type: 'application/pdf' });
+  const foreign = await bucket.upload(`${folder}/check.pdf`, file, { contentType: 'application/pdf', upsert: false });
+  report("7r Cannot upload to another customer's folder", Boolean(foreign.error), foreign.error?.message);
+  const seen = await bucket.list(folder);
+  report("7s Cannot list another customer's folder", Boolean(seen.error) || seen.data.length === 0, seen.error?.message);
+}
+
 async function checkReservations() {
   console.log('');
   /* 7. Reservations */
@@ -155,67 +187,71 @@ async function checkReservations() {
   );
   if (!r.error && r.data) await supabase.rpc('cancel_my_pending_order', { p_order_id: r.data.order_id });
 
-  const bikes = await supabase.from('catalog_bikes').select('bike_id,price').order('price', { ascending: true }).limit(20);
-  if (bikes.error || !bikes.data?.length) {
-    report('7b Reservation for an available motorcycle', null, bikes.error ? why(bikes.error) : 'no available motorcycle in catalog_bikes');
+  /* Task 68: the deposit needs the customer's own approved application. */
+  const listed = await supabase.from('catalog_bikes').select('bike_id').limit(1);
+  if (listed.error || !listed.data?.length) {
+    report('7b Deposit without an approved application is refused', null, listed.error ? why(listed.error) : 'no available motorcycle in catalog_bikes');
   } else {
-    // A unit can be on hold while another customer pays: try the next one.
-    let bike = null;
-    let created = null;
-    for (const b of bikes.data) {
-      r = await supabase.rpc('create_bike_reservation', { p_bike_id: b.bike_id });
-      if (r.error && `${r.error.message}`.includes('BIKE_ON_HOLD')) continue;
-      bike = b;
-      created = r;
-      break;
-    }
-    if (!bike) {
-      report('7b Reservation for an available motorcycle', null, 'every available motorcycle is on hold right now');
-    } else {
-      const res = typeof created.data === 'string' ? JSON.parse(created.data) : created.data;
-      report('7b Reservation created for an available motorcycle', !created.error && Boolean(res?.order_id), why(created.error));
-      if (res?.order_id) {
-        const mine = await supabase
-          .from('my_orders')
-          .select('order_id,status,fulfilment,total,order_type,reserved_until,bike_description,bike_price')
-          .eq('order_id', res.order_id)
-          .maybeSingle();
-        report(
-          '7c Appears in my_orders as a Pending Payment Reservation (Pickup)',
-          mine.data?.status === 'Pending Payment' && mine.data?.order_type === 'Reservation' && mine.data?.fulfilment === 'Pickup',
-          mine.error ? why(mine.error) : `${mine.data?.order_type} ${mine.data?.status} ${mine.data?.fulfilment}`,
-        );
-        const deposit = expectedDeposit(bike.price);
-        report(
-          '7d Deposit is 10% of the database price',
-          Math.abs(Number(mine.data?.total) - deposit) < 0.005 && Math.abs(Number(res.deposit) - deposit) < 0.005,
-          `total ${mine.data?.total}, rpc ${res.deposit}, expected ${deposit}`,
-        );
-        report(
-          '7e bike_price equals the catalog price',
-          Math.abs(Number(mine.data?.bike_price) - Number(bike.price)) < 0.005,
-          `bike_price ${mine.data?.bike_price}, catalog ${bike.price}`,
-        );
-        const items = await supabase.from('my_order_items').select('stock_id').eq('order_id', res.order_id);
-        report('7f A reservation has no items', !items.error && items.data.length === 0, why(items.error));
+    r = await supabase.rpc('create_bike_reservation', { p_bike_id: listed.data[0].bike_id });
+    report('7b Deposit without an approved application is refused', `${r.error?.message}`.includes('APPROVAL_REQUIRED'), why(r.error));
+    if (!r.error && r.data) await supabase.rpc('cancel_my_pending_order', { p_order_id: r.data.order_id });
+  }
 
-        const upd = await supabase.from('Online_Order').update({ TotalAmount: 1 }).eq('OrderID', res.order_id).select('OrderID');
-        report('7g Direct UPDATE of the deposit fails', denied(upd), why(upd.error));
+  const approved = await supabase
+    .from('my_reservation_applications')
+    .select('bike_id,price:bike_price')
+    .eq('status', 'Approved')
+    .limit(1);
+  if (approved.error || !approved.data?.length) {
+    report('7b Reservation with an approved application', null, approved.error ? why(approved.error) : 'the test customer has no approved application right now');
+  } else {
+    const bike = approved.data[0];
+    const created = await supabase.rpc('create_bike_reservation', { p_bike_id: bike.bike_id });
+    const res = typeof created.data === 'string' ? JSON.parse(created.data) : created.data;
+    report('7b Reservation created with the approved application', !created.error && Boolean(res?.order_id), why(created.error));
+    if (res?.order_id) {
+      const mine = await supabase
+        .from('my_orders')
+        .select('order_id,status,fulfilment,total,order_type,reserved_until,bike_description,bike_price')
+        .eq('order_id', res.order_id)
+        .maybeSingle();
+      report(
+        '7c Appears in my_orders as a Pending Payment Reservation (Pickup)',
+        mine.data?.status === 'Pending Payment' && mine.data?.order_type === 'Reservation' && mine.data?.fulfilment === 'Pickup',
+        mine.error ? why(mine.error) : `${mine.data?.order_type} ${mine.data?.status} ${mine.data?.fulfilment}`,
+      );
+      const deposit = expectedDeposit(bike.price);
+      report(
+        '7d Deposit is 10% of the database price',
+        Math.abs(Number(mine.data?.total) - deposit) < 0.005 && Math.abs(Number(res.deposit) - deposit) < 0.005,
+        `total ${mine.data?.total}, rpc ${res.deposit}, expected ${deposit}`,
+      );
+      report(
+        '7e bike_price equals the catalog price',
+        Math.abs(Number(mine.data?.bike_price) - Number(bike.price)) < 0.005,
+        `bike_price ${mine.data?.bike_price}, catalog ${bike.price}`,
+      );
+      const items = await supabase.from('my_order_items').select('stock_id').eq('order_id', res.order_id);
+      report('7f A reservation has no items', !items.error && items.data.length === 0, why(items.error));
 
-        const cancel = await supabase.rpc('cancel_my_pending_order', { p_order_id: res.order_id });
-        report('7h cancel_my_pending_order cancels the reservation', cancel.data === true, why(cancel.error));
-        const after = await supabase.from('my_orders').select('status').eq('order_id', res.order_id).maybeSingle();
-        report('7i Reservation is now Cancelled', after.data?.status === 'Cancelled', why(after.error));
+      const upd = await supabase.from('Online_Order').update({ TotalAmount: 1 }).eq('OrderID', res.order_id).select('OrderID');
+      report('7g Direct UPDATE of the deposit fails', denied(upd), why(upd.error));
 
-        const staff = await supabase.rpc('cancel_bike_reservation', { p_order_id: res.order_id });
-        if (staff.error?.code === 'PGRST202') {
-          report('7j cancel_bike_reservation is denied', null, 'parameter names differ from p_order_id; check manually');
-        } else {
-          report('7j cancel_bike_reservation is denied', Boolean(staff.error), why(staff.error));
-        }
+      const cancel = await supabase.rpc('cancel_my_pending_order', { p_order_id: res.order_id });
+      report('7h cancel_my_pending_order cancels the reservation', cancel.data === true, why(cancel.error));
+      const after = await supabase.from('my_orders').select('status').eq('order_id', res.order_id).maybeSingle();
+      report('7i Reservation is now Cancelled', after.data?.status === 'Cancelled', why(after.error));
+
+      const staff = await supabase.rpc('cancel_bike_reservation', { p_order_id: res.order_id });
+      if (staff.error?.code === 'PGRST202') {
+        report('7j cancel_bike_reservation is denied', null, 'parameter names differ from p_order_id; check manually');
+      } else {
+        report('7j cancel_bike_reservation is denied', Boolean(staff.error), why(staff.error));
       }
     }
   }
+
+  await checkApplications();
 
   const vin = await supabase.from('my_orders').select('vin').limit(1);
   report('7k my_orders has no VIN column', Boolean(vin.error), why(vin.error));
