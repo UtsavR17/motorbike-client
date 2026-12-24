@@ -6,13 +6,27 @@ import { Field } from '@/components/forms/Field';
 import { FormMessage } from '@/components/forms/FormMessage';
 import { SubmitButton } from '@/components/forms/SubmitButton';
 import { useFormFeedback } from '@/components/forms/useFormFeedback';
-import { payBillAction } from '@/lib/actions/bill';
 import { formatMoney } from '@/lib/format';
-import { initialFormState } from '@/lib/forms';
+import { initialFormState, type FormState } from '@/lib/forms';
 
-/** Amount and payment button. Only the appointment id and the amount are sent. */
-export function BillPaymentForm({ appointmentId, balance, minAmount }: { appointmentId: number; balance: number; minAmount: number }) {
-  const [state, action] = useActionState(payBillAction, initialFormState);
+/**
+ * Amount and payment button, for an appointment bill and for the balance of a reservation. Only
+ * the id (in the field `idField`) and the amount are sent.
+ */
+export function BillPaymentForm({
+  pay,
+  idField,
+  id,
+  balance,
+  minAmount,
+}: {
+  pay: (prev: FormState, formData: FormData) => Promise<FormState>;
+  idField: 'appointmentId' | 'orderId';
+  id: number;
+  balance: number;
+  minAmount: number;
+}) {
+  const [state, action] = useActionState(pay, initialFormState);
   const { formRef, messageRef } = useFormFeedback(state);
   const wholeOnly = minAmount >= balance;
   const whole = Number.isInteger(balance) ? String(balance) : balance.toFixed(2);
@@ -20,7 +34,7 @@ export function BillPaymentForm({ appointmentId, balance, minAmount }: { appoint
   return (
     <form ref={formRef} action={action} noValidate className="mt-4 space-y-4 border-t border-line pt-4">
       <h3 className="font-semibold">Pay online</h3>
-      <input type="hidden" name="appointmentId" value={appointmentId} />
+      <input type="hidden" name={idField} value={id} />
       <FormMessage state={state} ref={messageRef} />
       <Field
         name="amount"

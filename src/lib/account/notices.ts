@@ -11,6 +11,8 @@ const NOTICES = {
   'bike-deleted': 'Your bike has been removed from your garage.',
   'order-cancelled': 'The order has been cancelled. Nothing was charged.',
   'order-not-cancelled': 'This order can no longer be cancelled here. If you paid, please contact the dealership.',
+  'application-submitted': 'Application submitted. The motorcycle is on hold for you while the dealership reviews your documents.',
+  'handover-saved': 'Your choice has been saved.',
   'appointment-cancelled': 'Appointment cancelled.',
   'appointment-not-cancelled':
     'This appointment can no longer be cancelled online. Please contact the dealership.',

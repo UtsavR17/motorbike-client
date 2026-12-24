@@ -64,11 +64,11 @@ export function SiteFooter() {
           <ul className="mt-3 space-y-3 text-sm">
             <li className="flex gap-2">
               <Truck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-              <span>Home delivery on parts: {DELIVERY_ESTIMATE}.</span>
+              <span>Home delivery on parts: {DELIVERY_ESTIMATE}. Free delivery on motorcycles too.</span>
             </li>
             <li className="flex gap-2">
               <Store aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-              <span>Store pickup: {PICKUP_ESTIMATE.toLowerCase()}. Motorcycles are collected at the dealership.</span>
+              <span>Store pickup: {PICKUP_ESTIMATE.toLowerCase()}.</span>
             </li>
           </ul>
         </section>

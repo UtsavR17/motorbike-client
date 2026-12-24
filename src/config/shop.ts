@@ -24,6 +24,11 @@ export const AUTO_DELIVERY_LIMIT = 5000;
 export const BIKE_DEPOSIT_PERCENT = 10;
 // A paid reservation holds the motorcycle for this many days (visit the dealership by then).
 export const RESERVATION_VALID_DAYS = 7;
+// Display only: submit_reservation_application and approve_reservation_application set the real
+// deadlines, and the storage bucket has the same file limit.
+export const RESERVATION_DECISION_DAYS = 3;
+export const RESERVATION_PAY_HOURS = 48;
+export const RESERVATION_MAX_FILE_MB = 4;
 
 // The finder accepts model years from this year up to next year.
 export const FINDER_MIN_YEAR = 1990;
@@ -42,9 +47,9 @@ export const MAX_LINE_QTY = 10;
 export const MAX_CART_LINES = 20;
 // How long a Stripe Checkout Session stays open (Stripe allows 30 minutes to 24 hours).
 export const CHECKOUT_SESSION_MINUTES = 30;
-// Appointment bills with less than this left (Rs.) are paid at the dealership: Stripe refuses card
-// payments under about USD 0.50. The smallest part payment (Rs 500) is set in the database, in
-// get_my_appointment_bill.
+// Bills (appointments and reservation balances) with less than this left (Rs.) are paid at the
+// dealership: Stripe refuses card payments under about USD 0.50. The smallest part payment (Rs 500)
+// is set in the database, in get_my_appointment_bill and get_my_reservation_bill.
 export const ONLINE_BILL_FLOOR = 25;
 // Order ids are shown as ORD-000123.
 export const ORDER_ID_PREFIX = 'ORD-';

@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from 'next/server';
 import { currencyConfig, expectedChargeMinor, toMinorUnits } from '@/lib/commerce/money';
 import { toNumber } from '@/lib/format';
 import { BILL_RECORDED, BILL_STATUS_KEY } from '@/lib/stripe/bill-session';
+import type { BillDeps } from '@/lib/stripe/bill-webhook';
 import { chargeDetailsFrom, chargeDetailsUpdate, hasChargeDetails } from '@/lib/stripe/charge-details';
 import { REFUND_REASON_KEY, refundReasonFrom } from '@/lib/stripe/refund-reason';
 import { getStripe } from '@/lib/stripe/server';
@@ -177,7 +178,14 @@ function deps(): WebhookDeps {
       });
     },
 
-    bill: {
+    bill: billDeps('Appointment'),
+    reservationBill: billDeps('Reservation'),
+
+    log: logLine,
+  };
+
+  function billDeps(type: 'Appointment' | 'Reservation'): BillDeps {
+    return {
       toMinor: (amount) => toMinorUnits(amount, config),
 
       async isRefunded(paymentIntentId) {
@@ -187,10 +195,10 @@ function deps(): WebhookDeps {
         return charge.amount_refunded > 0;
       },
 
-      async record(appointmentId, amount, paymentIntentId) {
+      async record(billId, amount, paymentIntentId) {
         const { data, error } = await admin.rpc('record_online_bill_payment', {
-          p_bill_type: 'Appointment',
-          p_bill_id: appointmentId,
+          p_bill_type: type,
+          p_bill_id: billId,
           p_amount: amount,
           p_payment_intent: paymentIntentId,
         });
@@ -201,15 +209,18 @@ function deps(): WebhookDeps {
         return data;
       },
 
-      async refund(paymentIntentId, appointmentId) {
+      async refund(paymentIntentId, billId) {
+        const idKey = type === 'Reservation' ? 'reservation_id' : 'appointment_id';
         const refund = await stripe.refunds.create(
-          { payment_intent: paymentIntentId, metadata: { appointment_id: String(appointmentId) } },
+          { payment_intent: paymentIntentId, metadata: { [idKey]: String(billId) } },
           { idempotencyKey: `refund-bill-${paymentIntentId}` },
         );
         return refund.lastResponse?.headers?.['idempotent-replayed'] !== 'true';
       },
 
       scheduleEmail(kind, appointmentId, amount, eventId) {
+        // Task 68 adds no emails: the reservation page shows balance payments.
+        if (type === 'Reservation') return;
         after(async () => {
           try {
             await sendBillEmail(admin, { appointmentId, amount, kind, eventId }, emailLogLine);
@@ -232,10 +243,8 @@ function deps(): WebhookDeps {
           { timeout: 5000, maxNetworkRetries: 1 },
         );
       },
-    },
-
-    log: logLine,
-  };
+    };
+  }
 }
 
 /** Email lines: event and order ids, email type and reason codes only (never addresses or bodies). */

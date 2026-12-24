@@ -24,7 +24,8 @@ function hasProcessingStep(order: Pick<MyOrder, 'status' | 'fulfilment' | 'total
 export function orderSteps(order: Pick<MyOrder, 'status' | 'orderType' | 'fulfilment' | 'total'>): OrderStep[] {
   if (order.orderType === 'Reservation') {
     const reached = order.status === 'Completed' ? 3 : order.status === 'Paid' ? 2 : 0;
-    return ['Deposit paid', 'Reserved', 'Collected'].map((label, i) => ({ label, done: reached > i }));
+    const handedOver = orderStatusLabel('Reservation', 'Completed', order.fulfilment);
+    return ['Deposit paid', 'Reserved', handedOver].map((label, i) => ({ label, done: reached > i }));
   }
   const steps = [
     'Paid',

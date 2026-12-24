@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { SUPPLIER_APPLICATION_MAX_FILE_MB } from '@/config/shop';
+import { checkUpload, type DocumentCheck, type DocumentInfo } from '@/lib/upload';
 
 const text = (label: string, max: number) =>
   z
@@ -49,45 +50,12 @@ export type SupplierApplicationInput = z.output<typeof supplierApplicationSchema
 export const MAX_DOCUMENT_BYTES = SUPPLIER_APPLICATION_MAX_FILE_MB * 1024 * 1024;
 export const DOCUMENT_TYPE_MESSAGE = 'Please upload a PDF, JPG or PNG file';
 
-type Kind = 'pdf' | 'jpg' | 'png';
-
-const KINDS: Record<Kind, { mime: string; extensions: string[]; magic: number[] }> = {
-  pdf: { mime: 'application/pdf', extensions: ['pdf'], magic: [0x25, 0x50, 0x44, 0x46] }, // %PDF
-  jpg: { mime: 'image/jpeg', extensions: ['jpg', 'jpeg'], magic: [0xff, 0xd8, 0xff] },
-  png: { mime: 'image/png', extensions: ['png'], magic: [0x89, 0x50, 0x4e, 0x47] },
-};
-
-export interface DocumentInfo {
-  name: string;
-  size: number;
-  type: string;
-}
-
-export type DocumentCheck = { ok: true; extension: Kind; contentType: string } | { ok: false; message: string };
-
-function kindFromBytes(head: Uint8Array): Kind | null {
-  for (const [kind, spec] of Object.entries(KINDS) as [Kind, (typeof KINDS)[Kind]][]) {
-    if (spec.magic.every((b, i) => head[i] === b)) return kind;
-  }
-  return null;
-}
-
-/**
- * Size, extension, MIME type and content (magic bytes) must all agree on PDF, JPEG or PNG.
- * `head` is the first bytes of the file (8 are enough).
- */
+/** Size, extension, MIME type and content must all agree on PDF, JPEG or PNG. */
 export function checkDocument(file: DocumentInfo | null, head: Uint8Array): DocumentCheck {
-  if (!file || !file.name) return { ok: false, message: 'Attach your BRN document' };
-  if (file.size <= 0) return { ok: false, message: 'The file is empty. Please choose another file' };
-  if (file.size > MAX_DOCUMENT_BYTES) {
-    return { ok: false, message: `The file must be ${SUPPLIER_APPLICATION_MAX_FILE_MB} MB or smaller` };
-  }
-  const extension = (file.name.split('.').pop() ?? '').toLowerCase();
-  const kind = kindFromBytes(head);
-  if (!kind) return { ok: false, message: DOCUMENT_TYPE_MESSAGE };
-  const spec = KINDS[kind];
-  if (!spec.extensions.includes(extension) || file.type.toLowerCase() !== spec.mime) {
-    return { ok: false, message: DOCUMENT_TYPE_MESSAGE };
-  }
-  return { ok: true, extension: kind, contentType: spec.mime };
+  return checkUpload(file, head, {
+    kinds: ['pdf', 'jpg', 'png'],
+    maxMb: SUPPLIER_APPLICATION_MAX_FILE_MB,
+    missingMessage: 'Attach your BRN document',
+    typeMessage: DOCUMENT_TYPE_MESSAGE,
+  });
 }

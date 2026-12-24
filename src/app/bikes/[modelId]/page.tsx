@@ -53,7 +53,7 @@ function tank(capacity: number | null): string {
 }
 
 function depositText(price: number): string {
-  return `Reserve online with a deposit of ${formatMoney(depositFor(price))} (${BIKE_DEPOSIT_PERCENT}%). Pay the balance at the dealership.`;
+  return `Apply online. Once approved, a deposit of ${formatMoney(depositFor(price))} (${BIKE_DEPOSIT_PERCENT}%) reserves it.`;
 }
 
 /** Links to the reservation page; /reserve sends guests to sign in and returns them here. */
@@ -62,7 +62,7 @@ function ReserveButton({ unit, describedBy }: { unit: Bike; describedBy: string 
     <div>
       <Link href={`/reserve/${unit.bike_id}`} className="btn-primary w-full" aria-describedby={describedBy}>
         <CalendarClock aria-hidden="true" className="h-4 w-4" />
-        Reserve with deposit
+        Apply to reserve
       </Link>
       <p id={describedBy} className="mt-1.5 text-xs text-ink-muted">
         {depositText(unit.price)}
@@ -125,11 +125,11 @@ export default async function BikeDetailPage({ params }: BikePageProps) {
             <Store aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent-strong" />
             <div className="text-sm">
               <h2 id="collection-heading" className="font-semibold">
-                Collection at the dealership
+                Store pickup or free home delivery
               </h2>
               <p className="mt-1 text-ink-muted">
-                Motorcycles are not delivered. Collect yours at the dealership, where we complete the paperwork,
-                registration and a handover check with you.
+                Choose once your motorcycle is paid in full. We complete the paperwork, registration and a handover
+                check with you.
               </p>
             </div>
           </section>
@@ -152,7 +152,7 @@ export default async function BikeDetailPage({ params }: BikePageProps) {
                 </Link>
               }
             >
-              The {name} is sold out at the moment. New stock arrives regularly.
+              The {name} is sold out or on hold at the moment. New stock arrives regularly.
             </EmptyState>
           </div>
         ) : (

@@ -14,9 +14,11 @@ but only through public, read-only catalogue views.
   store pickup and pay on a hosted Stripe Checkout page (test mode only); a webhook
   confirms the payment and the order appears in My orders.
 
-- Phase 4: motorcycle reservations. A customer pays a 10% deposit online (hosted Stripe
-  Checkout) to hold a specific unit for 7 days, then pays the balance and collects it at the
-  dealership. The full price is never charged online.
+- Phase 4: motorcycle reservations. A customer applies for a specific unit with two PDF
+  documents (dummy documents only). The dealership approves or rejects within 3 days in the
+  Admin Panel. After an approval the customer has 48 hours to pay a 10% deposit (hosted Stripe
+  Checkout), then pays the balance online or at the dealership, and chooses store pickup or free
+  home delivery when nothing is left to pay.
 
 - Phase 5: workshop appointments. A customer books a one-hour slot (Monday to Saturday,
   08:30 to 16:30) for a garage bike with 1 to 5 services, follows its status in My
@@ -196,16 +198,39 @@ more stays `Paid`. Use `paid_at` to ask "is it paid?". The limit is the database
 `auto_delivery_limit()`; `AUTO_DELIVERY_LIMIT` in `src/config/shop.ts` only decides whether the
 order page shows a Processing step, so change both together.
 
-**How a reservation flows.** "Reserve with deposit" on a motorcycle page opens
-`/reserve/<bikeId>` (sign-in and a completed profile required). After the customer ticks the
-confirmation box, `create_bike_reservation` creates a Pending Payment order of type
-`Reservation` with no items; the database sets the deposit (10% of the unit's price), and the
-browser never sends a price. The Checkout Session has one line, "Deposit (10%): ...", with
-`order_type=reservation` in its metadata. The webhook checks the charged amount against the
-order's `TotalAmount` (parts orders are still checked against their items). It then calls
-`finalize_online_order`, which marks the unit Sold, creates the Sale and the Deposit payment
-and sets the visit-by date (payment date + 7 days). If another customer reserved the unit
-first, the deposit is refunded automatically. Cancellations are handled by the dealership.
+**How a reservation flows.**
+
+1. "Apply to reserve" on a motorcycle page opens `/reserve/<bikeId>` (sign-in and a completed
+   profile required). The customer uploads a proof of address and a bank statement: PDF only, 4 MB
+   each. Each file is sent in its own request, because Vercel accepts at most 4.5 MB per request.
+   The server checks size, extension, type and content and stores the file as
+   `<userId>/<random-uuid>.pdf` in the private bucket `reservation-documents`. Customers cannot
+   replace or delete a stored document, and this app never opens one.
+2. `submit_reservation_application` creates the application: one open application per motorcycle
+   and per customer. The motorcycle leaves `catalog_bikes` at once, for everybody; the applicant
+   sees it through `my_reservation_applications`. A direct link to a held motorcycle shows "not
+   available".
+3. Staff have 3 days to approve or reject. The answer shows in "Bike applications" and on the
+   account overview; there is no email. Deadlines are timestamps that the database compares when it
+   is asked: nothing runs on a schedule.
+4. After an approval, `create_bike_reservation` creates a Pending Payment order of type
+   `Reservation` with no items; without an approval, or after its 48 hours, it raises
+   `APPROVAL_REQUIRED`. The database sets the deposit (10% of the unit's price); the browser never
+   sends a price. The Checkout Session has one line, "Deposit (10%): ...", with
+   `order_type=reservation` in its metadata. The webhook checks the charged amount against the
+   order's `TotalAmount` (parts orders are still checked against their items), then calls
+   `finalize_online_order`, which marks the unit Sold, creates the Sale and the Deposit payment and
+   sets the visit-by date (payment date + 7 days). A deposit that reaches the webhook after the 48
+   hours, or for a unit that was sold, is refunded automatically.
+5. The order page shows the balance from `get_my_reservation_bill`. It is paid like an appointment
+   bill (below), in one or more payments, or at the counter. The 7 day date is not a hard limit: the
+   balance can still be paid after it.
+6. When the balance is zero the customer chooses store pickup or free home delivery
+   (`set_my_reservation_handover`, refused while a balance remains) and can change it until staff
+   mark the reservation Completed.
+
+Cancellations are handled by the dealership. SQL: `docs/Task68_Schema_Changes.sql`, tested by
+`tests/sql/task68_sql_check.mjs`.
 
 **Paying an appointment bill.** A customer can pay the balance of their own Completed appointment
 from the appointment page: any amount from Rs 500, or the whole balance when less is left. The
@@ -220,6 +245,8 @@ only when the database says the payment is new, or when Stripe made the refund j
 repeated event sends nothing. An email that fails is logged and not sent again. A refund made later in the Stripe Dashboard does not change the recorded payment. Balances
 under Rs 25 are paid at the dealership (Stripe refuses such small card payments). SQL:
 `docs/Task67_Schema_Changes.sql`, tested by `tests/sql/task67_sql_check.mjs`.
+The balance of a motorcycle reservation follows the same rules with
+`payment_for=reservation_balance` and `reservation_id`; it sends no emails.
 
 **Card, receipt and refund details.** After a payment is confirmed the webhook reads the
 PaymentIntent's latest charge and stores the card brand and last four digits, the charge id
@@ -240,7 +267,7 @@ the receipt. The automatic refund of an oversold order is recorded on the order 
   6 digit order id (`INV-000091` for `ORD-000091`), dated by the payment date in Mauritius
   time. Seller details come from `BUSINESS` in `src/config/shop.ts` (placeholders in square
   brackets until replaced), with "This is not a VAT invoice." Reservations get a "Deposit
-  invoice" showing the full price, the deposit paid, the balance due at the dealership and
+  invoice" showing the full price, the deposit paid, the balance after the deposit and
   the visit-by date.
 - **Receipt** (`/account/orders/<id>/receipt`): proof of the card payment (amount, date and
   time, method, references, refunds) with a link to Stripe's own receipt while it is stored.
@@ -442,7 +469,11 @@ Signed-in customers (role `authenticated`, under RLS):
 - Online orders: views `my_orders` and `my_order_items`; functions `create_online_order`,
   `attach_checkout_session` and `cancel_my_pending_order`. The order tables themselves are not
   readable by customers.
-- Reservations: `create_bike_reservation(p_bike_id)`, plus the same `attach_checkout_session`
+- Reservations: view `my_reservation_applications` (no document paths) and functions
+  `submit_reservation_application(...)`, `get_my_reservation_bill(p_order_id)` and
+  `set_my_reservation_handover(...)`; private Storage bucket `reservation-documents` (insert into
+  the own folder only). `Reservation_Application` is never queried.
+  `create_bike_reservation(p_bike_id)`, plus the same `attach_checkout_session`
   and `cancel_my_pending_order`. `my_orders` adds `order_type`, `reserved_until`,
   `bike_description` and `bike_price` (never the VIN).
 - Appointments: views `my_appointments`, `my_appointment_services` and `my_appointment_parts`
@@ -475,7 +506,7 @@ src/
   app/                        routes: /, /parts, /parts/[partId], /bikes, /bikes/[modelId],
                               /services, /cart, plus loading, error and not-found UI
     login, register, verify, forgot-password, reset-password, auth/callback
-    account/                  overview, orders (+ detail, invoice, receipt), profile (+ complete),
+    account/                  overview, orders (+ detail, invoice, receipt), bike-applications, profile (+ complete),
                               security, garage
     cart, checkout (+ success, cancelled)
     api/stripe/webhook        route.ts (the only service-role user) + order-email.ts
@@ -499,6 +530,7 @@ src/
     commerce/money.ts         MUR to Stripe minor units (toMinorUnits)
     stripe/                   server-only Stripe client (test keys only), the webhook router and
                               charge and refund parsing
+    reservation/              applications, balance and handover rules of a motorcycle reservation
     orders/                   order row mapping and the invoice and receipt document model
     email/                    SMTP settings and error codes, templates, compose, send-once, mailer
     supabase/admin.ts         service-role client: imported ONLY by the webhook route

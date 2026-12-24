@@ -37,7 +37,7 @@ export interface ReservationTerms {
   bikePrice: number | null;
   depositPercent: number;
   deposit: number;
-  /** Balance payable at the dealership; null when the price is unknown. */
+  /** Balance left after the deposit, payable online or at the dealership; null when the price is unknown. */
   balance: number | null;
   /** Visit-by date ("23 Dec 2026"), or null. */
   visitBy: string | null;
@@ -148,8 +148,9 @@ export function estimateOf(order: MyOrder): string | null {
 }
 
 function fulfilmentText(order: MyOrder): string {
-  if (order.orderType === 'Reservation') return 'Collect from the dealership';
-  if (order.fulfilment === 'Pickup') return 'Store pickup at the dealership';
+  if (order.fulfilment === 'Pickup') {
+    return order.orderType === 'Reservation' ? 'Collect from the dealership' : 'Store pickup at the dealership';
+  }
   const address = [order.street, order.town, order.postCode].filter(Boolean).join(', ');
   return address ? `Home delivery to ${address}` : 'Home delivery';
 }
@@ -165,16 +166,19 @@ export function cancellationText(order: MyOrder): string {
     ? 'This reservation was cancelled and the motorcycle is no longer held for you'
     : 'This order was cancelled';
   const payment = reservation ? 'deposit' : 'payment';
+  // Only the deposit's refund is recorded on the order.
+  const balanceNote =
+    reservation && order.paidAt ? ' If you also paid part of the balance online, the dealership refunds it separately.' : '';
   if (order.refundedAmount > 0) {
     const on = dateOf(order.refundedAt);
     const when = on ? ` on ${on}` : '';
     if (cents(order.refundedAmount) >= cents(order.total)) {
-      return `${what}. Your ${payment} of ${formatAmount(order.refundedAmount)} was refunded${when}. It appears on your card within a few working days.`;
+      return `${what}. Your ${payment} of ${formatAmount(order.refundedAmount)} was refunded${when}. It appears on your card within a few working days.${balanceNote}`;
     }
-    return `${what}. ${formatAmount(order.refundedAmount)} of your ${payment} was refunded${when}. For questions about the rest, please contact the dealership.`;
+    return `${what}. ${formatAmount(order.refundedAmount)} of your ${payment} was refunded${when}. For questions about the rest, please contact the dealership.${balanceNote}`;
   }
   if (order.paidAt) {
-    return `${what}. Your ${payment} will be refunded by the dealership; a refund appears on your card within a few working days of being issued.`;
+    return `${what}. Your ${payment} will be refunded by the dealership; a refund appears on your card within a few working days of being issued.${balanceNote}`;
   }
   return `${what}. Nothing was charged. If a ${payment} was taken, the refund appears on your card within a few working days.`;
 }

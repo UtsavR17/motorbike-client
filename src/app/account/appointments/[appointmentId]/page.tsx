@@ -9,6 +9,7 @@ import { CancelAppointmentButton } from '@/components/appointments/CancelAppoint
 import { Notice } from '@/components/forms/FormMessage';
 import { Breadcrumbs } from '@/components/ui/PageIntro';
 import { APPOINTMENT_CANCEL_LEAD_HOURS, SHOP_PHONE, WORKSHOP_HOURS_TEXT } from '@/config/shop';
+import { payBillAction } from '@/lib/actions/bill';
 import { getAppointmentParts, getAppointmentServices, getMyAppointment, getMyAppointmentBill } from '@/lib/account/appointments';
 import { noticeText } from '@/lib/account/notices';
 import { canPayOnline } from '@/lib/appointments/bill';
@@ -212,7 +213,7 @@ export default async function AppointmentDetailPage({
           </div>
         )}
         {payOnline ? (
-          <BillPaymentForm appointmentId={a.id} balance={bill.balance} minAmount={bill.minAmount} />
+          <BillPaymentForm pay={payBillAction} idField="appointmentId" id={a.id} balance={bill.balance} minAmount={bill.minAmount} />
         ) : (
           <p className="mt-3 text-sm text-ink-muted">
             {a.status === 'Completed'

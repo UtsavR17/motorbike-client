@@ -31,10 +31,11 @@ const RESERVATION_LABELS: Record<string, string> = {
 
 /**
  * Customer-facing label for a status (database value) of an order of the given type. A completed
- * home delivery reads "Delivered"; a completed store pickup stays "Completed".
+ * home delivery reads "Delivered", also for a motorcycle; a completed store pickup of parts stays
+ * "Completed" and a motorcycle that was picked up reads "Collected".
  */
 export function orderStatusLabel(orderType: OrderType, status: string, fulfilment?: 'Delivery' | 'Pickup'): string {
+  if (status === 'Completed' && fulfilment === 'Delivery') return 'Delivered';
   if (orderType === 'Reservation' && RESERVATION_LABELS[status]) return RESERVATION_LABELS[status];
-  if (orderType === 'Parts' && status === 'Completed' && fulfilment === 'Delivery') return 'Delivered';
   return PARTS_LABELS[status] ?? status;
 }

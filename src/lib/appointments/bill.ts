@@ -1,5 +1,6 @@
 // The bill of a completed appointment (Task 67). Pure rules, used by the page and by the payment
-// action. The figures always come from get_my_appointment_bill, which also decides whether the
+// action, and shared with the balance of a reservation (lib/reservation/bill.ts). The figures always
+// come from the database (get_my_appointment_bill), which also decides whether the
 // bill is payable and the least that can be paid; the database checks the balance again when the
 // payment is recorded.
 
@@ -14,8 +15,7 @@ export interface BillPayment {
   type: string;
 }
 
-export interface AppointmentBill {
-  appointmentId: number;
+export interface Bill {
   status: string;
   total: number;
   paid: number;
@@ -25,32 +25,44 @@ export interface AppointmentBill {
   payments: BillPayment[];
 }
 
+export interface AppointmentBill extends Bill {
+  appointmentId: number;
+}
+
 /** Reads the JSON of get_my_appointment_bill; null when a figure is missing or unusable. */
 export function parseBill(data: unknown): AppointmentBill | null {
+  const read = readBill(data, 'appointment_id');
+  return read && { appointmentId: read.id, ...read.bill };
+}
+
+/** The number in `idKey` and the figures that both bill functions return. */
+export function readBill(data: unknown, idKey: string): { id: number; bill: Bill } | null {
   if (!data || typeof data !== 'object') return null;
   const r = data as Record<string, unknown>;
-  const [id, total, paid, balance, minAmount] = ['appointment_id', 'total', 'paid', 'balance', 'min_amount'].map((k) => toNumber(r[k]));
+  const [id, total, paid, balance, minAmount] = [idKey, 'total', 'paid', 'balance', 'min_amount'].map((k) => toNumber(r[k]));
   if (id === null || total === null || paid === null || balance === null || minAmount === null) return null;
   const payments = Array.isArray(r.payments) ? (r.payments as Record<string, unknown>[]) : [];
   return {
-    appointmentId: id,
-    status: String(r.status ?? ''),
-    total,
-    paid,
-    balance,
-    payable: r.payable === true,
-    minAmount,
-    payments: payments.map((p) => ({
-      date: String(p.date ?? ''),
-      amount: toNumber(p.amount) ?? 0,
-      method: String(p.method ?? ''),
-      type: String(p.type ?? ''),
-    })),
+    id,
+    bill: {
+      status: String(r.status ?? ''),
+      total,
+      paid,
+      balance,
+      payable: r.payable === true,
+      minAmount,
+      payments: payments.map((p) => ({
+        date: String(p.date ?? ''),
+        amount: toNumber(p.amount) ?? 0,
+        method: String(p.method ?? ''),
+        type: String(p.type ?? ''),
+      })),
+    },
   };
 }
 
 /** Can this bill be paid by card now? Very small balances are below what Stripe accepts. */
-export function canPayOnline(bill: AppointmentBill): boolean {
+export function canPayOnline(bill: Bill): boolean {
   return bill.payable && bill.balance >= ONLINE_BILL_FLOOR;
 }
 
@@ -64,7 +76,7 @@ export function parseAmount(raw: string): number | null {
 const cents = (rupees: number) => Math.round(rupees * 100);
 
 /** The amount the customer may pay, or the message to show. */
-export function checkBillAmount(bill: AppointmentBill, raw: string): { amount: number } | { error: string } {
+export function checkBillAmount(bill: Bill, raw: string): { amount: number } | { error: string } {
   const amount = parseAmount(raw);
   if (amount === null || amount <= 0) return { error: 'Enter an amount in rupees, for example 1250 or 1250.50' };
   if (cents(amount) > cents(bill.balance)) return { error: `The most you can pay is the balance of ${formatMoney(bill.balance)}` };
@@ -80,10 +92,10 @@ export function checkBillAmount(bill: AppointmentBill, raw: string): { amount: n
 }
 
 export interface StartBillDeps {
-  /** The signed-in customer's own bill; null for an unknown or another customer's appointment. */
-  getBill(appointmentId: number): Promise<AppointmentBill | null>;
+  /** The signed-in customer's own bill; null for an unknown bill or another customer's. */
+  getBill(id: number): Promise<Bill | null>;
   /** Opens the Stripe page and returns its address. Called only for an amount that passed. */
-  openPayment(appointmentId: number, amount: number): Promise<string | null>;
+  openPayment(id: number, amount: number): Promise<string | null>;
   logError(message: string): void;
 }
 
@@ -102,27 +114,39 @@ export async function startBillPayment(
 ): Promise<StartBillResult> {
   const id = appointmentIdSchema.safeParse(raw.appointmentId);
   if (!id.success) return { kind: 'not_found' };
-  let bill: AppointmentBill | null;
+  return startPayment(id.data, raw.amount, deps, 'appointment', (bill) => {
+    if (bill.status !== 'Completed') return 'This appointment can be paid online once the work is completed.';
+    return bill.payable ? null : 'This bill is already paid in full.';
+  });
+}
+
+/** The steps every bill shares. `refusal` says why this bill cannot be paid, or null. */
+export async function startPayment(
+  id: number,
+  rawAmount: string,
+  deps: StartBillDeps,
+  what: 'appointment' | 'reservation',
+  refusal: (bill: Bill) => string | null,
+): Promise<StartBillResult> {
+  let bill: Bill | null;
   try {
-    bill = await deps.getBill(id.data);
+    bill = await deps.getBill(id);
   } catch {
     return { kind: 'refused', message: TRY_AGAIN };
   }
   if (!bill) return { kind: 'not_found' };
-  if (bill.status !== 'Completed') {
-    return { kind: 'refused', message: 'This appointment can be paid online once the work is completed.' };
-  }
-  if (!bill.payable) return { kind: 'refused', message: 'This bill is already paid in full.' };
+  const refused = refusal(bill);
+  if (refused) return { kind: 'refused', message: refused };
   if (!canPayOnline(bill)) {
     return { kind: 'refused', message: 'This balance is too small for a card payment. Please pay it at the dealership.' };
   }
-  const checked = checkBillAmount(bill, raw.amount);
+  const checked = checkBillAmount(bill, rawAmount);
   if ('error' in checked) return { kind: 'amount', message: checked.error };
   try {
-    const url = await deps.openPayment(id.data, checked.amount);
+    const url = await deps.openPayment(id, checked.amount);
     if (url) return { kind: 'redirect', url };
   } catch (err) {
-    deps.logError(`could not open payment for appointment ${id.data}: ${err instanceof Error ? err.name : 'error'}`);
+    deps.logError(`could not open payment for ${what} ${id}: ${err instanceof Error ? err.name : 'error'}`);
   }
   return { kind: 'refused', message: TRY_AGAIN };
 }

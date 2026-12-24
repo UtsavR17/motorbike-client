@@ -47,28 +47,42 @@ const optional = (max: number, label: string) =>
     .max(max, `${label} must be ${max} characters or fewer`)
     .transform((s) => (s === '' ? null : s));
 
+/** Delivery or pickup with its address, for a parts order and for a reserved motorcycle. */
+const fulfilmentFields = {
+  fulfilment: z.enum(FULFILMENT, 'Choose home delivery or store pickup'),
+  street: optional(50, 'Street'),
+  town: optional(60, 'Town'),
+  postCode: optional(10, 'Post code'),
+  phone: optional(20, 'Phone number'),
+};
+
+interface FulfilmentValues {
+  fulfilment: Fulfilment;
+  street: string | null;
+  town: string | null;
+  postCode: string | null;
+  phone: string | null;
+}
+
+function requireAddress(d: FulfilmentValues, ctx: z.RefinementCtx): void {
+  if (d.fulfilment !== 'Delivery') return;
+  if (!d.street) ctx.addIssue({ code: 'custom', path: ['street'], message: 'Enter the delivery street' });
+  if (!d.town) ctx.addIssue({ code: 'custom', path: ['town'], message: 'Enter the delivery town' });
+  if (!d.phone) ctx.addIssue({ code: 'custom', path: ['phone'], message: 'Enter a phone number for the courier' });
+  else if (!/^[0-9+\- ]{7,20}$/.test(d.phone)) {
+    ctx.addIssue({ code: 'custom', path: ['phone'], message: 'Use 7 to 20 digits, spaces, + or -' });
+  }
+}
+
+/** Pickup sends no address at all. */
+function dropAddress<T extends FulfilmentValues>(d: T): T {
+  return d.fulfilment === 'Pickup' ? { ...d, street: null, town: null, postCode: null, phone: null } : d;
+}
+
 export const checkoutSchema = z
-  .object({
-    lines: linesSchema,
-    fulfilment: z.enum(FULFILMENT, 'Choose home delivery or store pickup'),
-    street: optional(50, 'Street'),
-    town: optional(60, 'Town'),
-    postCode: optional(10, 'Post code'),
-    phone: optional(20, 'Phone number'),
-  })
-  .superRefine((d, ctx) => {
-    if (d.fulfilment !== 'Delivery') return;
-    if (!d.street) ctx.addIssue({ code: 'custom', path: ['street'], message: 'Enter the delivery street' });
-    if (!d.town) ctx.addIssue({ code: 'custom', path: ['town'], message: 'Enter the delivery town' });
-    if (!d.phone) ctx.addIssue({ code: 'custom', path: ['phone'], message: 'Enter a phone number for the courier' });
-    else if (!/^[0-9+\- ]{7,20}$/.test(d.phone)) {
-      ctx.addIssue({ code: 'custom', path: ['phone'], message: 'Use 7 to 20 digits, spaces, + or -' });
-    }
-  })
-  .transform((d) =>
-    // Pickup orders send no address at all.
-    d.fulfilment === 'Pickup' ? { ...d, street: null, town: null, postCode: null, phone: null } : d,
-  );
+  .object({ lines: linesSchema, ...fulfilmentFields })
+  .superRefine(requireAddress)
+  .transform(dropAddress);
 
 export type CheckoutInput = z.output<typeof checkoutSchema>;
 
@@ -78,6 +92,12 @@ export const orderIdSchema = z
   .regex(/^\d{1,9}$/)
   .transform(Number)
   .refine((n) => n > 0);
+
+/** Pickup or delivery of a reserved motorcycle, chosen once its balance is paid. */
+export const handoverSchema = z
+  .object({ orderId: orderIdSchema, ...fulfilmentFields })
+  .superRefine(requireAddress)
+  .transform(dropAddress);
 
 /** Stripe Checkout Session id from the success URL. */
 export const sessionIdSchema = z.string().regex(/^cs_(test|live)_[A-Za-z0-9]{10,200}$/);

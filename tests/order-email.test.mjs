@@ -118,7 +118,7 @@ describe('confirmation email content', () => {
     for (const s of ['Honda CB500F (2026, Red)', 'Rs. 18,500.00', 'Rs. 166,500.00', '23 Dec 2026', 'View deposit invoice']) {
       assert.ok(e.html.includes(s), s);
     }
-    assert.ok(e.text.includes('Balance due at the dealership: Rs. 166,500.00'));
+    assert.ok(e.text.includes('Balance due: Rs. 166,500.00'));
   });
 
   test('no em or en dashes anywhere in the email', () => {

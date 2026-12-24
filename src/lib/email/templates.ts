@@ -4,7 +4,7 @@
 // names and addresses are customer input), and anything used in a header has CR, LF and other
 // control characters removed. No images: the email reads the same with images blocked.
 
-import { SHOP_NAME } from '@/config/shop';
+import { RESERVATION_PAY_HOURS, SHOP_NAME } from '@/config/shop';
 import { formatAmount } from '@/lib/format';
 import type { OrderDocument } from '@/lib/orders/documents';
 import type { RefundReason } from '@/lib/stripe/refund-reason';
@@ -185,8 +185,12 @@ export function confirmationEmail(doc: OrderDocument, ctx: EmailContext): EmailM
       `Motorcycle: ${r.bikeDescription}`,
       `Full price: ${r.bikePrice === null ? 'confirmed at the dealership' : formatAmount(r.bikePrice)}`,
       `Deposit paid (${r.depositPercent}%): ${formatAmount(r.deposit)}`,
-      `Balance due at the dealership: ${r.balance === null ? 'confirmed at the dealership' : formatAmount(r.balance)}`,
-      ...(r.visitBy ? [`Visit the dealership by: ${r.visitBy}`] : []),
+      `Balance due: ${r.balance === null ? 'confirmed at the dealership' : formatAmount(r.balance)}`,
+      ...(r.visitBy ? [`Reserved until: ${r.visitBy}`] : []),
+    ];
+    const next = [
+      'Pay the balance online or at the dealership. The reservation page shows what is left to pay.',
+      'When the balance is paid, choose store pickup or free home delivery on the same page. For store pickup, bring your Order ID and ID card.',
     ];
     const intro = `Hello ${escapeHtml(name)}, we have received your deposit and the motorcycle is held for you. Reference <strong>${escapeHtml(doc.orderRef)}</strong>. Payment status: <strong>${escapeHtml(doc.paymentStatus)}</strong>.`;
     const html = layout(
@@ -194,7 +198,7 @@ export function confirmationEmail(doc: OrderDocument, ctx: EmailContext): EmailM
       intro,
       itemsTable(doc) +
         infoBox('Your reservation', terms) +
-        infoBox('Collection', ['Visit the dealership with your Order ID and ID card to pay the balance and collect your motorcycle.']) +
+        infoBox('What happens next', next) +
         linkButtons(links, doc),
       doc,
     );
@@ -207,7 +211,7 @@ export function confirmationEmail(doc: OrderDocument, ctx: EmailContext): EmailM
       '',
       ...terms.map(plain),
       '',
-      'Visit the dealership with your Order ID and ID card to pay the balance and collect your motorcycle.',
+      ...next,
       '',
       ...linkLines(links, doc),
       '',
@@ -268,7 +272,7 @@ export function refundEmail(doc: OrderDocument, ctx: EmailContext): EmailMessage
     : ctx.refundReason !== 'sold_out'
       ? `${reservation ? 'Reservation' : 'Order'} ${doc.orderRef} was cancelled before your payment completed, so we refunded your ${payment} in full: ${amount}.`
       : reservation
-      ? `This motorcycle was no longer available when your payment completed, so we cancelled reservation ${doc.orderRef} and refunded your deposit in full: ${amount}.`
+      ? `This motorcycle was no longer available when your payment completed, or your ${RESERVATION_PAY_HOURS} hours to pay the deposit had ended, so we cancelled reservation ${doc.orderRef} and refunded your deposit in full: ${amount}.`
       : `One of the items sold out before your payment completed, so we cancelled order ${doc.orderRef} and refunded your payment in full: ${amount}.`;
   const timing = 'A refund appears on your card within a few working days, depending on your bank.';
 
