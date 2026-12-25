@@ -100,7 +100,7 @@ export default async function BecomeASupplierPage() {
             {STEPS.map(({ Icon, title, text }, i) => (
               <li key={title} className="card p-5">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink text-sm font-bold text-white">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-strong text-sm font-bold text-white">
                     {i + 1}
                   </span>
                   <Icon aria-hidden="true" className="h-5 w-5 text-accent-strong" />

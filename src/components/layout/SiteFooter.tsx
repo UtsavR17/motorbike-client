@@ -7,7 +7,7 @@ import { NAV_LINKS } from './nav';
 export function SiteFooter() {
   const year = new Date().getFullYear();
   return (
-    <footer className="print-hide mt-16 bg-ink text-white/80">
+    <footer className="print-hide mt-16 bg-navy text-white/80">
       <div className="container-page grid gap-10 py-12 md:grid-cols-2 lg:grid-cols-4">
         <section aria-labelledby="footer-about">
           <h2 id="footer-about" className="text-base font-semibold text-white">

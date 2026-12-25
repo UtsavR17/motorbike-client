@@ -22,7 +22,7 @@ export function FilterPanel({ children, activeCount }: { children: ReactNode; ac
         {open ? 'Hide filters' : 'Show filters'}
         {activeCount > 0 && (
           <>
-            <span aria-hidden="true" className="rounded-full bg-accent px-2 text-xs text-ink">
+            <span aria-hidden="true" className="rounded-full bg-accent px-2 text-xs text-on-accent">
               {activeCount}
             </span>
             <span className="sr-only">({activeCount} active)</span>

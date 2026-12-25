@@ -54,7 +54,7 @@ export function Pagination({ page, pageCount, hrefFor }: PaginationProps) {
                 aria-current={p === page ? 'page' : undefined}
                 aria-label={`Page ${p}`}
                 className={`${itemClass} ${
-                  p === page ? 'border-ink bg-ink text-white' : 'border-line bg-card hover:border-ink'
+                  p === page ? 'border-strong bg-strong text-white' : 'border-line bg-card hover:border-ink'
                 }`}
               >
                 {p}

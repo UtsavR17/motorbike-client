@@ -98,7 +98,7 @@ export default async function OrderDetailPage({
                 <li key={step.label} className="flex items-center gap-2 sm:flex-col sm:items-start" aria-current={step.done && !steps[i + 1]?.done ? 'step' : undefined}>
                   <span
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold ${
-                      step.done ? 'border-ok bg-ok text-white' : 'border-line bg-card text-ink-muted'
+                      step.done ? 'border-ok-solid bg-ok-solid text-white' : 'border-line bg-card text-ink-muted'
                     }`}
                   >
                     {step.done ? <Check aria-hidden="true" className="h-4 w-4" /> : i + 1}

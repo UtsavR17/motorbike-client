@@ -154,7 +154,7 @@ export default async function PartDetailPage({ params, searchParams }: PartPageP
                         scroll={false}
                         aria-current={active ? 'true' : undefined}
                         className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${
-                          active ? 'border-ink bg-ink text-white' : 'border-line bg-card hover:border-ink'
+                          active ? 'border-strong bg-strong text-white' : 'border-line bg-card hover:border-ink'
                         }`}
                       >
                         {active && <Check aria-hidden="true" className="h-4 w-4" />}

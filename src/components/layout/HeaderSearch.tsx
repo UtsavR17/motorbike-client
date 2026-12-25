@@ -17,11 +17,11 @@ export function HeaderSearch({ id, onNavigate }: { id: string; onNavigate?: () =
           maxLength={MAX_SEARCH_LENGTH}
           placeholder="Search bikes and parts, e.g. Yamaha"
           autoComplete="off"
-          className="h-10 w-full rounded-control border border-white/15 bg-white pl-3 pr-11 text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+          className="h-10 w-full rounded-control border border-white/15 bg-field pl-3 pr-11 text-sm text-ink placeholder:text-ink-muted focus:border-accent"
         />
         <button
           type="submit"
-          className="absolute right-1 top-1 inline-flex h-8 w-9 items-center justify-center rounded-md bg-accent text-ink transition-colors hover:bg-accent-hover"
+          className="absolute right-1 top-1 inline-flex h-8 w-9 items-center justify-center rounded-md bg-accent text-on-accent transition-colors hover:bg-accent-hover"
         >
           <Search aria-hidden="true" className="h-4 w-4" />
           <span className="sr-only">Search</span>

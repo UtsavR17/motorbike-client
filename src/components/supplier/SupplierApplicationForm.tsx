@@ -85,7 +85,7 @@ export function SupplierApplicationForm({ email, prefill }: { email: string; pre
             accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             aria-invalid={e.document ? true : undefined}
             aria-describedby={`field-document-hint${e.document ? ' field-document-error' : ''}`}
-            className="block w-full text-sm file:mr-3 file:rounded-control file:border-0 file:bg-ink file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-ink-soft"
+            className="block w-full text-sm file:mr-3 file:rounded-control file:border-0 file:bg-strong file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-strong-hover"
           />
         </div>
         {e.document && <p id="field-document-error" className="mt-1 text-sm font-medium text-bad">{e.document}</p>}

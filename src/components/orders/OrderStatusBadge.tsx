@@ -7,7 +7,7 @@ const STYLES: Record<string, { className: string; Icon: typeof Clock }> = {
   Processing: { className: 'bg-accent-soft text-ink', Icon: Cog },
   'Ready for Pickup': { className: 'bg-ok-soft text-ok', Icon: Store },
   'Out for Delivery': { className: 'bg-accent-soft text-ink', Icon: Truck },
-  Completed: { className: 'bg-ink text-white', Icon: PackageCheck },
+  Completed: { className: 'bg-strong text-white', Icon: PackageCheck },
   Cancelled: { className: 'bg-bad-soft text-bad', Icon: XCircle },
 };
 
