@@ -52,7 +52,7 @@ export function MobileMenu({ accountName }: { accountName: string | null }) {
       <div
         id="mobile-menu"
         hidden={!open}
-        className="absolute inset-x-0 top-full border-t border-white/10 bg-ink-soft pb-4 shadow-lg"
+        className="absolute inset-x-0 top-full border-t border-white/10 bg-navy-soft pb-4 shadow-lg"
       >
         <div className="container-page pt-4">
           <HeaderSearch id="mobile-search" onNavigate={close} />

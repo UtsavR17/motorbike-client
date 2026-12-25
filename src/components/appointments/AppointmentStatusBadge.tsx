@@ -5,7 +5,7 @@ const STYLES: Record<string, { className: string; Icon: typeof Clock }> = {
   Pending: { className: 'bg-warn-soft text-warn', Icon: Clock },
   Confirmed: { className: 'bg-ok-soft text-ok', Icon: CalendarCheck },
   'In Progress': { className: 'bg-accent-soft text-ink', Icon: Cog },
-  Completed: { className: 'bg-ink text-white', Icon: CheckCircle2 },
+  Completed: { className: 'bg-strong text-white', Icon: CheckCircle2 },
   Cancelled: { className: 'bg-bad-soft text-bad', Icon: CalendarX },
   'No Show': { className: 'bg-page text-ink-muted', Icon: UserX },
 };

@@ -128,7 +128,7 @@ export function DeleteBikeButton({ bikeId, name, hasAppointments = false }: {
     return (
       <div className="w-full space-y-1 sm:w-auto">
         <button type="button" disabled aria-describedby={reasonId}
-          className="btn h-10 cursor-not-allowed border border-line bg-card text-ink-muted opacity-70">
+          className="btn h-10 cursor-not-allowed border border-line bg-card text-ink-muted">
           <Trash2 aria-hidden="true" className="h-4 w-4" />
           Delete<span className="sr-only"> {name}</span>
         </button>

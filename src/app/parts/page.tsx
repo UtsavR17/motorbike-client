@@ -104,7 +104,7 @@ export default async function PartsPage({ searchParams }: { searchParams: Promis
                   href={links.withBike(chip.modelId, chip.year ?? undefined)}
                   aria-current={active ? 'true' : undefined}
                   className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-                    active ? 'border-ink bg-ink text-white' : 'border-line bg-card hover:border-ink'
+                    active ? 'border-strong bg-strong text-white' : 'border-line bg-card hover:border-ink'
                   }`}
                 >
                   {chip.label}

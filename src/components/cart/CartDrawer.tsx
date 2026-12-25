@@ -194,7 +194,7 @@ function CartDrawerFrame({ active, onClose }: { active: boolean; onClose: () => 
       <div
         aria-hidden="true"
         onClick={onClose}
-        className={`absolute inset-0 bg-ink/50 transition-opacity duration-200 motion-reduce:duration-150 ${
+        className={`absolute inset-0 bg-navy/50 dark:bg-black/60 transition-opacity duration-200 motion-reduce:duration-150 ${
           active ? 'opacity-100 starting:opacity-0' : 'opacity-0'
         }`}
       />

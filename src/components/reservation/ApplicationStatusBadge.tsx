@@ -4,7 +4,7 @@ const STYLES: Record<ApplicationStatus, { label: string; className: string }> = 
   Pending: { label: 'Under review', className: 'bg-warn-soft text-warn' },
   Approved: { label: 'Approved, pay the deposit', className: 'bg-ok-soft text-ok' },
   Rejected: { label: 'Not approved', className: 'bg-bad-soft text-bad' },
-  Paid: { label: 'Deposit paid', className: 'bg-ink text-white' },
+  Paid: { label: 'Deposit paid', className: 'bg-strong text-white' },
   Expired: { label: 'Expired', className: 'bg-page text-ink' },
 };
 

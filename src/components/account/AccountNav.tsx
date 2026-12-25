@@ -32,7 +32,7 @@ export function AccountNav() {
                 href={href}
                 aria-current={active ? 'page' : undefined}
                 className={`flex items-center gap-2 rounded-control px-3 py-2 text-sm font-medium transition-colors ${
-                  active ? 'bg-ink text-white' : 'text-ink hover:bg-page'
+                  active ? 'bg-strong text-white' : 'text-ink hover:bg-page'
                 }`}
               >
                 <Icon aria-hidden="true" className="h-4 w-4" />

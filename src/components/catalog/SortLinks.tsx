@@ -17,7 +17,7 @@ export function SortLinks<T extends string>({ current, options, hrefFor }: SortL
           href={hrefFor(key)}
           aria-current={key === current ? 'true' : undefined}
           className={`rounded-full border px-3 py-1 font-medium transition-colors ${
-            key === current ? 'border-ink bg-ink text-white' : 'border-line bg-card hover:border-ink'
+            key === current ? 'border-strong bg-strong text-white' : 'border-line bg-card hover:border-ink'
           }`}
         >
           {options[key]}
