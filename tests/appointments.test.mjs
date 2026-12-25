@@ -2,11 +2,10 @@
 // labels, slot labels, booking validation and error mapping. Run: npm test
 
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import {
   APPOINTMENT_CANCEL_LEAD_HOURS,
   APPOINTMENT_MAX_ADVANCE_DAYS,
-  APPOINTMENT_MIN_LEAD_HOURS,
   APPOINTMENT_SLOT_TIMES,
   APPOINTMENT_TYPES,
 } from '../src/config/shop.ts';
@@ -25,13 +24,12 @@ import {
   normalizeTime,
   slotLabel,
 } from '../src/lib/appointments/time.ts';
-import { appointmentIdSchema, bookingSchema } from '../src/lib/appointments/validation.ts';
+import { appointmentDateSchema, appointmentIdSchema, bookingSchema } from '../src/lib/appointments/validation.ts';
 
 /* --------------------------------- Config --------------------------------- */
 
 describe('appointment config', () => {
   test('rules shown to customers', () => {
-    assert.equal(APPOINTMENT_MIN_LEAD_HOURS, 2);
     assert.equal(APPOINTMENT_CANCEL_LEAD_HOURS, 2);
     assert.equal(APPOINTMENT_MAX_ADVANCE_DAYS, 30);
     assert.deepEqual([...APPOINTMENT_TYPES], ['Service', 'Repair', 'Inspection', 'Other']);
@@ -74,10 +72,16 @@ describe('Mauritius date helpers', () => {
     assert.equal(appointmentStart('2026-10-09', '08:30').toISOString(), '2026-10-09T04:30:00.000Z');
     assert.equal(appointmentStart('2026-10-09', '15:30:00').toISOString(), '2026-10-09T11:30:00.000Z');
   });
-  test('booking date range: today or tomorrow up to 30 days', () => {
-    const now = new Date('2026-10-08T06:00:00Z');
-    assert.deepEqual(bookingDateRange(true, now), { min: '2026-10-08', max: '2026-11-07' });
-    assert.deepEqual(bookingDateRange(false, now), { min: '2026-10-09', max: '2026-11-07' });
+  test('booking date range: tomorrow up to 30 days, never today', () => {
+    assert.deepEqual(bookingDateRange(new Date('2026-10-08T06:00:00Z')), { min: '2026-10-09', max: '2026-11-07' });
+    // 00:30 in Mauritius: the workshop still has every slot of today free, and today is refused.
+    assert.deepEqual(bookingDateRange(new Date('2026-10-07T20:30:00Z')), { min: '2026-10-09', max: '2026-11-07' });
+  });
+  test('the first bookable date moves at midnight in Mauritius, not in UTC', () => {
+    assert.equal(bookingDateRange(new Date('2026-10-08T19:59:59Z')).min, '2026-10-09');
+    assert.equal(bookingDateRange(new Date('2026-10-08T20:00:00Z')).min, '2026-10-10');
+    assert.equal(bookingDateRange(new Date('2026-10-09T00:00:00Z')).min, '2026-10-10');
+    assert.equal(bookingDateRange(new Date('2026-12-31T06:00:00Z')).min, '2027-01-01');
   });
 });
 
@@ -155,7 +159,22 @@ describe('status labels', () => {
 /* ------------------------------ Validation ------------------------------ */
 
 describe('booking validation', () => {
+  // Fixed clock: 10:00 on 8 October 2026 in Mauritius. The date rule reads the clock on every check.
+  const at = (iso) => mock.timers.setTime(new Date(iso).getTime());
+  beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-08T06:00:00Z') }));
+  afterEach(() => mock.timers.reset());
+
   const ok = { bikeId: '4', type: 'Service', serviceIds: ['1', '2'], date: '2026-10-09', time: '09:30' };
+  const dateError = (date) => {
+    const r = appointmentDateSchema.safeParse(date);
+    const booking = bookingSchema.safeParse({ ...ok, date });
+    // The time list and the booking itself follow the same rule, with one message.
+    assert.equal(booking.success, r.success, date);
+    if (r.success) return null;
+    assert.deepEqual(booking.error.issues.map((i) => [i.path[0], i.message]), [['date', r.error.issues[0].message]]);
+    assert.equal(r.error.issues.length, 1, date);
+    return r.error.issues[0].message;
+  };
   const issueField = (input) => {
     const r = bookingSchema.safeParse(input);
     assert.equal(r.success, false, JSON.stringify(input));
@@ -184,6 +203,29 @@ describe('booking validation', () => {
   test('date and time', () => {
     for (const date of ['', '2026-02-30', '09/10/2026', '2026-10-9']) assert.equal(issueField({ ...ok, date }), 'date', date);
     for (const time of ['', '08:00', '16:30', '9:30', '09:30:00']) assert.equal(issueField({ ...ok, time }), 'time', time);
+  });
+  test('today and earlier are refused, tomorrow is accepted', () => {
+    assert.equal(dateError('2026-10-08'), 'Choose tomorrow or a later date');
+    assert.equal(dateError('2026-10-07'), 'Choose tomorrow or a later date');
+    assert.equal(dateError('2025-10-09'), 'Choose tomorrow or a later date');
+    assert.equal(dateError('2026-10-09'), null);
+    assert.equal(dateError('2026-10-10'), null);
+    assert.equal(dateError('2026-02-30'), 'Choose a valid date');
+    assert.equal(dateError(''), 'Choose a valid date');
+  });
+  test('today is refused at every hour, also when all its times are still free', () => {
+    at('2026-10-07T20:00:00Z'); // 00:00 on 8 October in Mauritius, still 7 October in UTC
+    assert.equal(dateError('2026-10-08'), 'Choose tomorrow or a later date');
+    assert.equal(dateError('2026-10-09'), null);
+    at('2026-10-08T19:59:59Z'); // 23:59:59 on 8 October in Mauritius
+    assert.equal(dateError('2026-10-08'), 'Choose tomorrow or a later date');
+    assert.equal(dateError('2026-10-09'), null);
+  });
+  test('a page left open past midnight: yesterday\'s tomorrow is now today', () => {
+    assert.equal(dateError('2026-10-09'), null);
+    at('2026-10-08T20:00:00Z');
+    assert.equal(dateError('2026-10-09'), 'Choose tomorrow or a later date');
+    assert.equal(dateError('2026-10-10'), null);
   });
   test('price and status from the browser are ignored', () => {
     const r = bookingSchema.parse({ ...ok, price: '1', status: 'Confirmed', total: 0 });

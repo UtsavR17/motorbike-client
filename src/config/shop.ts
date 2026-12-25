@@ -78,7 +78,6 @@ export const INVOICE_PREFIX = 'INV-';
 export const APPOINTMENT_OPEN_DAYS_TEXT = 'Monday to Saturday';
 export const APPOINTMENT_HOURS_TEXT = '08:30 to 16:30';
 export const APPOINTMENT_SLOT_TEXT = '1 hour';
-export const APPOINTMENT_MIN_LEAD_HOURS = 2;
 export const APPOINTMENT_MAX_ADVANCE_DAYS = 30;
 export const APPOINTMENT_CANCEL_LEAD_HOURS = 2;
 export const APPOINTMENT_TYPES = ['Service', 'Repair', 'Inspection', 'Other'] as const;

@@ -7,13 +7,11 @@ import { PageIntro } from '@/components/ui/PageIntro';
 import {
   APPOINTMENT_CANCEL_LEAD_HOURS,
   APPOINTMENT_MAX_SERVICES,
-  APPOINTMENT_MIN_LEAD_HOURS,
   APPOINTMENT_SLOT_TEXT,
   WORKSHOP_HOURS_TEXT,
 } from '@/config/shop';
-import { getSlotsForDay } from '@/lib/account/appointments';
 import { bikeName, listMyBikes } from '@/lib/account/garage';
-import { bookingDateRange, mauritiusToday } from '@/lib/appointments/time';
+import { bookingDateRange } from '@/lib/appointments/time';
 import { requireCustomer } from '@/lib/auth/session';
 import { listServices } from '@/lib/catalog/services';
 import type { SearchParams } from '@/lib/params';
@@ -31,14 +29,6 @@ function idsFrom(value: string | string[] | undefined): number[] {
   return list.filter((v) => /^\d{1,9}$/.test(v)).map(Number).filter((n) => n > 0);
 }
 
-async function todayHasBookableSlot(): Promise<boolean> {
-  try {
-    return (await getSlotsForDay(mauritiusToday())).some((s) => s.state === 'available');
-  } catch {
-    return false;
-  }
-}
-
 export default async function BookPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
   const wantedBikes = idsFrom(sp.bike);
@@ -50,18 +40,14 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
   wantedServices.slice(0, APPOINTMENT_MAX_SERVICES).forEach((id) => next.append('service', String(id)));
   const { customer } = await requireCustomer(next.size ? `/book?${next.toString()}` : '/book');
 
-  const [bikes, services, todayOpen] = await Promise.all([
-    listMyBikes(customer.id),
-    listServices(),
-    todayHasBookableSlot(),
-  ]);
+  const [bikes, services] = await Promise.all([listMyBikes(customer.id), listServices()]);
 
   // Ignore ids that are not the customer's bikes or not offered services.
   const initialBikeId = bikes.some((b) => b.id === wantedBikes[0]) ? wantedBikes[0] : null;
   const initialServiceIds = [...new Set(wantedServices)]
     .filter((id) => services.some((s) => s.service_id === id))
     .slice(0, APPOINTMENT_MAX_SERVICES);
-  const range = bookingDateRange(todayOpen);
+  const range = bookingDateRange();
 
   return (
     <>
@@ -93,8 +79,8 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
             <p className="mb-6 flex gap-2 text-sm text-ink-muted">
               <Clock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent-strong" />
               <span>
-                Book at least {APPOINTMENT_MIN_LEAD_HOURS} hours ahead. You can cancel online up to{' '}
-                {APPOINTMENT_CANCEL_LEAD_HOURS} hours before your appointment.
+                You can book from tomorrow onwards. You can cancel online up to {APPOINTMENT_CANCEL_LEAD_HOURS} hours
+                before your appointment.
               </span>
             </p>
             <BookingForm

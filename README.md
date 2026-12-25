@@ -21,8 +21,8 @@ but only through public, read-only catalogue views.
   home delivery when nothing is left to pay.
 
 - Phase 5: workshop appointments. A customer books a one-hour slot (Monday to Saturday,
-  08:30 to 16:30) for a garage bike with 1 to 5 services, follows its status in My
-  appointments and can cancel up to 2 hours before. The dealership confirms bookings and
+  08:30 to 16:30, from tomorrow up to 30 days ahead, Mauritius time) for a garage bike with
+  1 to 5 services, follows its status in My appointments and can cancel up to 2 hours before. The dealership confirms bookings and
   assigns a technician in the Admin Panel. Payment is made at the dealership.
 - Phase 6: "Become a supplier". A signed-in user with a verified email applies with company
   details and a BRN document (PDF, JPG or PNG up to 4 MB, stored in a private bucket). The

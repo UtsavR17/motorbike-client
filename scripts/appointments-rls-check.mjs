@@ -42,7 +42,6 @@ const MU_MS = 4 * 3600 * 1000;
 const muToday = () => new Date(Date.now() + MU_MS).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const weekday = (d) => new Date(`${d}T00:00:00Z`).getUTCDay();
-const startMs = (d, t) => Date.parse(`${d}T${t.slice(0, 5)}:00Z`) - MU_MS;
 const SLOT_TIMES = ['08:30', '09:30', '10:30', '11:30', '12:30', '13:30', '14:30', '15:30'];
 
 async function book(bikeId, date, time, type, serviceIds) {
@@ -95,11 +94,11 @@ async function main() {
     return JSON.stringify(times) === JSON.stringify(SLOT_TIMES);
   });
   report('3c 8 slots per day, 08:30 to 15:30', perDayOk);
-  const tooSoon = rows.filter((r) => startMs(r.slot_date, r.slot_time) - Date.now() < 2 * 3600 * 1000);
+  const ofToday = rows.filter((r) => r.slot_date === today);
   report(
-    '3d Past or too-soon slots are not bookable',
-    tooSoon.every((r) => r.bookable === false),
-    `${tooSoon.length} past or too-soon slots in range`,
+    "3d None of today's slots are bookable (Task 75)",
+    ofToday.every((r) => r.bookable === false),
+    `${ofToday.length} slots today, 0 on a Sunday`,
   );
   const far = await supabase.rpc('get_appointment_slots', { p_from: addDays(today, 31), p_to: addDays(today, 33) });
   report('3e Slots more than 30 days away are not bookable', !far.error && (far.data ?? []).every((r) => !r.bookable), why(far.error));
@@ -156,6 +155,8 @@ async function main() {
   if (weekday(past) === 0) past = addDays(past, -1);
   r = await book(bikeId, past, '09:30', 'Service', one);
   report('4h A past slot rejected', rejectedWith(r, SLOT), why(r.error));
+  r = await book(bikeId, today, '15:30', 'Service', one);
+  report('4h Today rejected (Task 75)', rejectedWith(r, SLOT), why(r.error));
   let farDay = addDays(today, 35);
   if (weekday(farDay) === 0) farDay = addDays(farDay, 1);
   r = await book(bikeId, farDay, '09:30', 'Service', one);
