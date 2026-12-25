@@ -290,7 +290,7 @@ export function BookingForm({ bikes, services, initialBikeId, initialServiceIds,
                         ? 'No times can be booked on this date. Please choose another day.'
                         : slots.slots.some((s) => s.state === 'available')
                           ? 'Each appointment lasts 1 hour.'
-                          : 'All times on this date are taken or too soon. Please choose another day.'}
+                          : 'No times are free on this date. Please choose another day.'}
             </div>
             {!loadingSlots && slots?.status === 'ok' && slots.slots.length > 0 && (
               <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">

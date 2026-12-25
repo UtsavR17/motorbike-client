@@ -60,10 +60,10 @@ export function slotLabel(time: string): string {
   return `${start} to ${end}`;
 }
 
-/** Bookable date range for the date picker: today (or tomorrow) up to 30 days ahead. */
-export function bookingDateRange(todayHasSlot: boolean, now: Date = new Date()): { min: string; max: string } {
+/** Bookable date range: tomorrow in Mauritius (never today) up to 30 days ahead. */
+export function bookingDateRange(now: Date = new Date()): { min: string; max: string } {
   const today = mauritiusToday(now);
-  return { min: todayHasSlot ? today : addDays(today, 1), max: addDays(today, APPOINTMENT_MAX_ADVANCE_DAYS) };
+  return { min: addDays(today, 1), max: addDays(today, APPOINTMENT_MAX_ADVANCE_DAYS) };
 }
 
 const CANCELLABLE = new Set(['Pending', 'Confirmed']);

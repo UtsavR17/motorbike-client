@@ -19,7 +19,7 @@ export type SlotsResult =
 export async function getSlotsAction(date: string): Promise<SlotsResult> {
   await requireCustomer('/book');
   const parsed = appointmentDateSchema.safeParse(date);
-  if (!parsed.success) return { status: 'error', date: '', message: 'Choose a valid date.' };
+  if (!parsed.success) return { status: 'error', date: '', message: `${parsed.error.issues[0].message}.` };
   if (isSunday(parsed.data)) return { status: 'closed', date: parsed.data };
   try {
     return { status: 'ok', date: parsed.data, slots: await getSlotsForDay(parsed.data) };
