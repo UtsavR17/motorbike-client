@@ -142,10 +142,11 @@ describe('dark mode: components', () => {
     assert.match(page, /bg-navy\/70 [^"]*backdrop-blur-xl dark:bg-navy\/60/);
   });
 
-  test('the /partners photo has a shade behind its text only in light mode', () => {
+  test('the /partners photo has no shade box behind the main text, only its light fade', () => {
     const page = read('src/app/partners/page.tsx');
-    // The shade belongs to the text block (relative isolate), not to the photo.
-    assert.match(page, /<div className="relative isolate text-shadow-lg sm:w-fit">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<div aria-hidden="true" className="absolute -inset-6 -z-10 [^"]*\bbg-navy\/90 blur-lg dark:hidden" \/>/);
+    // The user removed the box: the text sits on the photo with a text shadow.
+    assert.match(page, /<div className="text-shadow-lg">\s*<p /);
+    assert.doesNotMatch(page, /-inset-\d|\bblur-(?:sm|md|lg|xl)\b(?<!backdrop-blur-(?:sm|md|lg|xl))/);
     assert.match(page, /w-fit [^"]*bg-navy\/75 [^"]*dark:bg-transparent dark:p-0">\s*<Handshake/);
     assert.match(page, /rounded-card bg-navy\/70 /);
     // The light fade over the photo itself is the one from before.
