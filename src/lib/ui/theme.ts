@@ -41,17 +41,31 @@ export function setTheme(theme: Theme) {
   window.dispatchEvent(new Event(THEME_EVENT));
 }
 
-/** Calls `onChange` after a switch here or in another tab. Returns the function that stops it. */
+/**
+ * Calls `onChange` after a switch here, in another tab, or on another page before the Back button
+ * brought this one back from the browser's cache. Returns the function that stops it.
+ */
 export function subscribeTheme(onChange: () => void): () => void {
   function onStorage(event: StorageEvent) {
     if (event.key !== THEME_KEY && event.key !== null) return; // null: the storage was cleared
     apply(event.newValue === 'dark' ? 'dark' : 'light');
     onChange();
   }
+  function onPageShow(event: PageTransitionEvent) {
+    if (!event.persisted) return;
+    try {
+      apply(window.localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light');
+    } catch {
+      return; // Storage is blocked: keep the theme of the page.
+    }
+    onChange();
+  }
   window.addEventListener(THEME_EVENT, onChange);
   window.addEventListener('storage', onStorage);
+  window.addEventListener('pageshow', onPageShow);
   return () => {
     window.removeEventListener(THEME_EVENT, onChange);
     window.removeEventListener('storage', onStorage);
+    window.removeEventListener('pageshow', onPageShow);
   };
 }

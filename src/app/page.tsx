@@ -42,8 +42,13 @@ export default async function HomePage() {
         />
         <div aria-hidden="true" className="absolute inset-0 -z-10 bg-navy/80 lg:bg-transparent lg:bg-linear-to-r lg:from-navy/95 lg:via-navy/70 lg:to-navy/30" />
         <div className="container-page grid gap-8 py-10 sm:py-14 lg:grid-cols-[1fr_1.1fr] lg:items-center lg:py-16">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-wider text-accent">Motorcycles, parts and servicing</p>
+          <div className="relative isolate">
+            <p className="relative w-fit text-sm font-semibold uppercase tracking-wider text-accent">
+              {/* A soft shade behind this line only: bright spots of the photo lower its contrast.
+                  The block isolates it, so it also stays behind the heading. */}
+              <span aria-hidden="true" className="absolute -inset-4 -z-10 rounded-card bg-navy/75 blur-sm lg:hidden" />
+              Motorcycles, parts and servicing
+            </p>
             <h1 id="hero-heading" className="mt-3 text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
               The right part for your bike, in stock and ready to go.
             </h1>

@@ -74,6 +74,10 @@ describe('dark mode: colours', () => {
     assert.equal(light.field, light.card);
   });
 
+  test('dark: classes follow the switch of the shop, not the computer', () => {
+    assert.ok(css.includes("@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));"));
+  });
+
   test('native controls follow the theme', () => {
     assert.match(css, /html\[data-theme='dark'\] \{[^}]*color-scheme: dark;/);
     assert.match(css, /html \{[^}]*color-scheme: light;/);
@@ -88,10 +92,14 @@ describe('dark mode: invoices, receipts and printing stay light', () => {
   });
 
   test('the dark values exist on screens only', () => {
-    const at = css.indexOf('@media screen {');
-    assert.ok(at > 0 && at < css.indexOf("html[data-theme='dark'] {"));
-    // Nothing dark before that block, and the block closes before the next section.
-    assert.equal(css.slice(0, at).includes("data-theme='dark'] {"), false);
+    // The block ends at the first closing brace in column 0: both dark rules are inside it.
+    const at = css.indexOf('@media screen {\n');
+    assert.notEqual(at, -1);
+    const end = css.indexOf('\n}', at);
+    const inside = css.slice(at, end);
+    assert.ok(inside.includes("html[data-theme='dark'] {"));
+    assert.ok(inside.includes("html[data-theme='dark'] [data-print-document] {"));
+    assert.doesNotMatch(css.slice(0, at) + css.slice(end), /html\[data-theme='dark'\]/);
   });
 
   test('emails do not use the theme', () => {
@@ -131,7 +139,21 @@ describe('dark mode: components', () => {
     const page = read('src/app/partners/page.tsx');
     assert.match(page, /absolute inset-0 -z-10 bg-navy\/45 [^"]*dark:bg-navy\/75 [^"]*dark:lg:from-navy\/85 dark:lg:via-navy\/75/);
     assert.match(page, /backdrop-blur-md dark:bg-navy\/70/);
-    assert.match(page, /bg-navy\/35 [^"]*backdrop-blur-xl dark:bg-navy\/60/);
+    assert.match(page, /bg-navy\/70 [^"]*backdrop-blur-xl dark:bg-navy\/60/);
+  });
+
+  test('the /partners photo has a shade behind its text only in light mode', () => {
+    const page = read('src/app/partners/page.tsx');
+    // The shade belongs to the text block (relative isolate), not to the photo.
+    assert.match(page, /<div className="relative isolate text-shadow-lg sm:w-fit">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<div aria-hidden="true" className="absolute -inset-6 -z-10 [^"]*\bbg-navy\/90 blur-lg dark:hidden" \/>/);
+    assert.match(page, /w-fit [^"]*bg-navy\/75 [^"]*dark:bg-transparent dark:p-0">\s*<Handshake/);
+    assert.match(page, /rounded-card bg-navy\/70 /);
+    // The light fade over the photo itself is the one from before.
+    assert.match(page, /absolute inset-0 -z-10 bg-navy\/45 lg:bg-transparent lg:bg-linear-to-r lg:from-navy\/70 lg:via-navy\/35 lg:via-35% lg:to-transparent lg:to-55% /);
+  });
+
+  test('the orange line on the home photo has a shade on small screens', () => {
+    assert.match(read('src/app/page.tsx'), /<div className="relative isolate">\s*<p className="relative w-fit [^"]*text-accent">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<span aria-hidden="true" className="absolute -inset-4 -z-10 [^"]*bg-navy\/75 blur-sm lg:hidden" \/>/);
   });
 
   test('the switch is in the header at every width', () => {
@@ -235,6 +257,26 @@ describe('dark mode: the saved choice', () => {
       window = Object.assign(new EventTarget(), { localStorage: { setItem() { throw new Error('QuotaExceededError'); } } });
       setTheme('light');
       assert.equal(currentTheme(), 'light');
+    });
+
+    test('a page restored by the Back button gets the choice made meanwhile', () => {
+      let calls = 0;
+      const stop = subscribeTheme(() => { calls += 1; });
+      const show = (persisted) => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+      store.set(THEME_KEY, 'dark');
+      show(false); // a normal load: the head script has done it
+      assert.equal(currentTheme(), 'light');
+      show(true);
+      assert.equal(currentTheme(), 'dark');
+      store.set(THEME_KEY, 'light');
+      show(true);
+      assert.equal(currentTheme(), 'light');
+      assert.equal(calls, 2);
+      setTheme('dark');
+      Object.defineProperty(window, 'localStorage', { get() { throw new Error('SecurityError'); } });
+      show(true); // keeps what the page shows
+      assert.equal(currentTheme(), 'dark');
+      stop();
     });
 
     test('follows a change made in another tab', () => {

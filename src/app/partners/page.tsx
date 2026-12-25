@@ -62,7 +62,7 @@ function HeroVisual() {
         // tiles above it can blur (and lightly frost) the photo again.
         <div aria-hidden="true" className="relative flex flex-col gap-6 p-7">
           <div className="absolute inset-0 backdrop-blur-md dark:bg-navy/70" />
-          <div className="relative flex items-center gap-3">
+          <div className="relative flex w-fit items-center gap-3 rounded-control bg-navy/75 px-3 py-2 dark:bg-transparent dark:p-0">
             <Handshake className="h-8 w-8 text-accent drop-shadow" />
             <span className="text-sm font-semibold uppercase tracking-wider text-white text-shadow-md">Supplier network</span>
           </div>
@@ -70,7 +70,7 @@ function HeroVisual() {
             {PARTNER_PAGE.supply.map(({ key, title, label }) => (
               <div
                 key={key}
-                className="flex min-h-32 flex-col justify-center rounded-card bg-navy/35 px-3 py-6 text-center ring-1 ring-white/25 backdrop-blur-xl dark:bg-navy/60"
+                className="flex min-h-32 flex-col justify-center rounded-card bg-navy/70 px-3 py-6 text-center ring-1 ring-white/25 backdrop-blur-xl dark:bg-navy/60"
               >
                 <p className="text-base font-semibold text-white text-shadow-md">{title}</p>
                 <p className="mt-1 text-sm text-white/90 text-shadow-md">{label}</p>
@@ -87,7 +87,7 @@ export default function PartnersPage() {
   const page = PARTNER_PAGE;
   return (
     <>
-      {/* The photo fills the hero with no overlay; a text shadow keeps the white text readable.
+      {/* The photo fills the hero; a light fade and a shade behind the text keep the white text readable.
           bg-navy only shows until the photo has loaded. */}
       <section aria-labelledby="partners-heading" className="relative isolate overflow-hidden bg-navy text-white">
         <Image
@@ -106,8 +106,10 @@ export default function PartnersPage() {
           className="absolute inset-0 -z-10 bg-navy/45 lg:bg-transparent lg:bg-linear-to-r lg:from-navy/70 lg:via-navy/35 lg:via-35% lg:to-transparent lg:to-55% dark:bg-navy/75 dark:lg:bg-transparent dark:lg:from-navy/85 dark:lg:via-navy/75 dark:lg:via-55% dark:lg:to-navy/40 dark:lg:to-80%"
         />
         <div className="container-page relative grid gap-10 py-12 sm:py-16 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:py-20">
-          <div className="text-shadow-lg">
-            <p className="text-sm font-semibold uppercase tracking-wider text-accent dark:text-white/90">{page.eyebrow}</p>
+          <div className="relative isolate text-shadow-lg sm:w-fit">
+            {/* Light mode: a soft shade behind the text only, for a text contrast of at least 4.5 to 1. */}
+            <div aria-hidden="true" className="absolute -inset-6 -z-10 rounded-card bg-navy/90 blur-lg dark:hidden" />
+            <p className="text-sm font-semibold uppercase tracking-wider text-accent-hover dark:text-white/90">{page.eyebrow}</p>
             <h1
               id="partners-heading"
               className="mt-3 text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl"
